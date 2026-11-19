@@ -46,7 +46,7 @@ def serialize(value):
             ('id', 'pk', 'name', 'actor_id', 'product_id', 'item_id') if hasattr(value, key)}
 
 def hook(method):
-    def invoke(self, *args):
+    def invoke(self, *args, **kwargs):
         documents = [arg for arg in args if isinstance(arg, dict)]
         failure_path = Path(str(ROOT) + '.failure.json')
         failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
@@ -55,7 +55,8 @@ def hook(method):
                         doc.get('name') == failure['entityName'] for doc in documents)))
         event = {'pluginId': PLUGIN_ID, 'version': VERSION, 'hook': method,
                  'time': time.time_ns(), 'rejected': rejected,
-                 'args': [serialize(arg) for arg in args]}
+                 'args': [serialize(arg) for arg in args],
+                 'kwargs': {key: serialize(value) for key, value in kwargs.items()}}
         with open(str(ROOT) + '.jsonl', 'a') as output:
             fcntl.flock(output, fcntl.LOCK_EX)
             output.write(json.dumps(event, default=str) + '\\n')
@@ -72,7 +73,7 @@ for entity in (DOMAIN + '_spec', 'product_spec', 'product_offering'):
         for operation in ('creation', 'update'):
             method = 'on_' + phase + '_' + entity + '_' + operation
             setattr(Handler, method, hook(method))
-for event in ('activation', 'termination'):
+for event in ('activation', 'renewal', 'termination'):
     method = 'on_' + DOMAIN + '_' + event
     setattr(Handler, method, hook(method))
 ''' % (run_id, plugin_id, version, domain)

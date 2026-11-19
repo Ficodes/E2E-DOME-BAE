@@ -35,7 +35,16 @@ subprocess.run([sys.executable, str(entry)] + ${JSON.stringify(args)}, cwd=str(e
 `, input)
   }
 
+  function paymentTask(action: string, options: { customerBillId: string; productId: string } | null) {
+    const source = readFileSync('cypress/plugins/payments.py', 'utf8')
+    const output = manage(['shell', '-c', `${source}\nprint(json.dumps(payment_task(${JSON.stringify(action)}, json.loads(${JSON.stringify(JSON.stringify(options || {}))}), ${JSON.stringify(runId)})))`])
+    return JSON.parse(output.split('\n').pop()!)
+  }
+
   return {
+    'payments:prepare'() { return paymentTask('prepare', null) },
+    'payments:record'(options: { customerBillId: string; productId: string }) { return paymentTask('record', options) },
+    'payments:expireRecovery'(options: { customerBillId: string; productId: string }) { return paymentTask('expireRecovery', options) },
     'plugins:build'(options: { domain: 'service' | 'resource'; requiresFile: boolean; version?: string; purpose?: string }) {
       return JSON.parse(run(python, ['cypress/plugins/fixture.py', JSON.stringify({
         destination, run_id: runId, domain: options.domain, requires_file: options.requiresFile,

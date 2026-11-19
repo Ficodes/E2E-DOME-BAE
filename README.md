@@ -275,7 +275,8 @@ The helper requires Python 3.12+, Docker Compose, Node/npm and the existing loca
 hostname mapping `127.0.0.1 idm.docker`. Deployment and frontend logs can be saved
 under `.local/plugin-stack/`; that directory is ignored by Git. The default
 TMForum image is 1.15.1 (`prepare --tm-version` selects another version).
-The isolated helper and plugin case use the default DPAS setup for purchases.
+The plugin suite uses the Stripe mock for purchases and recurring payments.
+Existing helper deployments must also configure charging to use Stripe.
 
 ### Run against an existing test stack
 
@@ -287,8 +288,10 @@ npm run test:e2e:plugins
 npm run test:e2e:core
 ```
 
-`plugins` selects only `cypress/e2e/plugins/**/*.cy.ts`. `core` excludes that
-directory. `npm run test:e2e` runs both. To select one plugin spec:
+`plugins` selects all `cypress/e2e/plugins/**/*.cy.ts` specs and uses Stripe.
+`core` excludes that directory. For a combined local `all` run that includes
+recurring recovery, configure the stack for Stripe and set
+`BAE_CB_PAYMENT_METHOD=stripe`. To select one plugin spec:
 
 ```bash
 npm run test:e2e:plugins -- --spec cypress/e2e/plugins/administration.cy.ts
@@ -307,7 +310,7 @@ list:
 | --- | --- |
 | `dpas` | Existing full suite, excluding plugin specs |
 | `redsys` | Existing happy-journey and billing/payment-scheduler specs |
-| `plugins` | Plugin administration and specification-to-purchase journeys |
+| `plugins` | Plugin administration, specification-to-purchase journeys, and recurring payment recovery (Stripe mock) |
 
 Each case runs once on its own runner and stack, with its own status and
 artifacts. There is no suite/payment-method cross-product. With no selection,
@@ -387,8 +390,9 @@ required. Journey setup installs fixtures through charging's real `loadplugin`
 command. The administration test instead exercises installation through the UI
 using separate plugin IDs.
 
-Callbacks append JSON records under `/tmp/bae-e2e-plugins-<run-id>.jsonl` inside
-charging, protected by file locks across workers. A separate run-scoped failure
+Callbacks record positional and keyword arguments, including the renewal
+`customer_bill_id`, and append JSON records under
+`/tmp/bae-e2e-plugins-<run-id>.jsonl` inside charging, protected by file locks across workers. A separate run-scoped failure
 file enables deliberate hook rejection and is reset after every journey. This
 requires one charging container with a shared local filesystem. Recovery uses
 the existing `retry_pending_terminations` command and verifies pending-task state.
@@ -398,3 +402,44 @@ entities after each case so later scenarios do not depend on growing selector
 lists. Specifications and purchased inventory retain their plugin references;
 tear down the disposable stack using the normal cleanup procedure. Names isolate
 repeat runs, but do not replace stack isolation.
+
+### Recurring payment recovery with plugins
+
+The recurring payment recovery test is part of the `plugins` suite, which uses
+the Stripe mock for all purchases and is included in CI `all`. Deploy it with
+the normal committed-source deployment script:
+
+```bash
+E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
+```
+
+For an existing isolated stack configured with `BAE_CB_PAYMENT_METHOD=stripe`,
+`BAE_CB_BILLING_ENGINE=local`, `BAE_CB_BILLING_BY_HTTP_TEST_ENABLED=True`, and
+`BAE_CB_STRIPE_TEST_API_BASE` pointing to this repository's updated billing mock:
+
+```bash
+npm run test:e2e:plugins
+```
+
+This test creates its own service/resource plugins and a monthly prepaid offering,
+purchases using automatic procurement, pays one renewal, then fails the next
+renewal and a recovery attempt. It checks callback parties, specifications,
+realizing instances, product, order, contract, and the successful renewal bill ID.
+The failed bill must produce no renewal callback, and neither failed attempt may
+terminate the active product within the grace period.
+
+Billing periods advance through the existing scheduler `date` parameter, derived
+from the actual applied rate's period end, including calendar-month boundaries.
+The test verifies no bill is created just before expiry. Recovery uses a separate
+clock: `payments:expireRecovery` ages only the test bill's `first_failed_at` beyond
+the configured grace period (72 hours by default). It requires an existing failed
+payment, a retry, a confirmed failed provider status, an active product, and a
+bill/product association belonging to the current Cypress run. It does not change
+inventory states or bill amounts. The real payment scheduler terminates the product
+and service, suspends the resource, and places the unpaid bill `onHold`. Another
+scheduler run must leave the payment record and callback counts unchanged.
+
+`payments:prepare` removes charging's scheduled cron jobs on this disposable stack
+so automatic runs cannot race the explicitly triggered schedulers. Use a fresh
+stack for the plugin suite. Teardown removes the stack, and normal charging
+startup reinstalls its cron jobs.

@@ -1,6 +1,15 @@
 #!/bin/bash
 set -e # Stop script if any error occurs
 
+# Plugin tests use Stripe for purchases and recurring payment recovery.
+if [ "${E2E_SUITE:-}" = "plugins" ]; then
+    if [ -n "${BAE_CB_PAYMENT_METHOD:-}" ] && [ "$BAE_CB_PAYMENT_METHOD" != "stripe" ]; then
+        echo "plugins requires BAE_CB_PAYMENT_METHOD=stripe"
+        exit 1
+    fi
+    export BAE_CB_PAYMENT_METHOD=stripe
+fi
+
 # Clean up docker logs from previous runs
 rm -rf docker-logs
 mkdir -p docker-logs

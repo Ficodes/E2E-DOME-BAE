@@ -57,7 +57,7 @@ jobs:
         suite: ${{ fromJSON((inputs.suite || github.event.client_payload.suite) == 'dpas' && '["dpas"]' || (inputs.suite || github.event.client_payload.suite) == 'redsys' && '["redsys"]' || (inputs.suite || github.event.client_payload.suite) == 'plugins' && '["plugins"]' || '["dpas","redsys","plugins"]') }}
     env:
       E2E_SUITE: ${{ matrix.suite }}
-      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || 'dpas' }}
+      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || matrix.suite == 'plugins' && 'stripe' || 'dpas' }}
       GH_TOKEN: ${{ (inputs.from || github.event.client_payload.from) == 'charging' && secrets.FIWARE_ADMIN || secrets.ADMIN }}
       PROXY_REPO: ${{ inputs.repository_A || github.event.client_payload.repository_A }}
       BRANCH_A: ${{ inputs.branch_A || github.event.client_payload.branch_A || 'master' }}

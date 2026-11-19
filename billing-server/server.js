@@ -241,6 +241,15 @@ app.get('/v1/payment_intents/:id', (req, res) => {
   res.json(pi)
 })
 
+// Charging persists the attempt before confirming it off-session.
+app.post('/v1/payment_intents/:id/confirm', (req, res) => {
+  const pi = paymentIntents.get(req.params.id)
+  if (!pi) {
+    return res.status(404).json({ error: { message: 'No such payment_intent', type: 'invalid_request_error' } })
+  }
+  res.json(pi)
+})
+
 app.post('/v1/refunds', (req, res) => {
   const body = req.body
   res.json({

@@ -42,7 +42,7 @@ jobs:
         suite: ${{ fromJSON(github.event.inputs.suite == 'dpas' && '["dpas"]' || github.event.inputs.suite == 'redsys' && '["redsys"]' || github.event.inputs.suite == 'plugins' && '["plugins"]' || '["dpas","redsys","plugins"]') }}
     env:
       E2E_SUITE: ${{ matrix.suite }}
-      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || 'dpas' }}
+      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || matrix.suite == 'plugins' && 'stripe' || 'dpas' }}
 
     steps:
       - name: Checkout PR code

@@ -15,7 +15,7 @@ export interface TestPlugin {
   id: string; name: string; type: Domain; version: string; requiresFile: boolean; path: string; categoryId: string
 }
 export interface HookEvent {
-  pluginId: string; hook: string; version: string; rejected: boolean; time: number; args: any[]
+  pluginId: string; hook: string; version: string; rejected: boolean; time: number; args: any[]; kwargs: Record<string, any>
 }
 export interface CatalogRecord { path: string; id: string }
 

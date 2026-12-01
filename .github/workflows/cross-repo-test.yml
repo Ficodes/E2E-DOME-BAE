@@ -4,6 +4,11 @@ on:
   # The API's top-level ref selects both this workflow and the test code.
   workflow_dispatch:
     inputs:
+      suite:
+        description: "E2E suite to run"
+        type: choice
+        options: [all, dpas, redsys, plugins]
+        default: all
       repository_A:
         description: "Proxy repository (owner/repo)"
         type: string
@@ -29,9 +34,9 @@ on:
         type: string
         default: master
       tm_version:
-        description: "TMForum API image version"
+        description: "TMForum API image version (leave empty to use the E2E default)"
         type: string
-        required: true
+        required: false
       pull_request_url:
         description: "Optional source PR URL for commit status reporting"
         type: string
@@ -44,14 +49,15 @@ on:
 
 jobs:
   run-system-tests:
+    name: E2E (${{ matrix.suite }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        payment_method: [dpas, redsys]
+        suite: ${{ fromJSON((inputs.suite || github.event.client_payload.suite) == 'dpas' && '["dpas"]' || (inputs.suite || github.event.client_payload.suite) == 'redsys' && '["redsys"]' || (inputs.suite || github.event.client_payload.suite) == 'plugins' && '["plugins"]' || '["dpas","redsys","plugins"]') }}
     env:
-      BAE_CB_PAYMENT_METHOD: ${{ matrix.payment_method }}
-      CYPRESS_specPattern: ${{ matrix.payment_method == 'redsys' && 'cypress/e2e/{01-happy-journey,04-billing-and-payment-scheduler}.cy.ts' || 'cypress/e2e/**/*.cy.ts' }}
+      E2E_SUITE: ${{ matrix.suite }}
+      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || matrix.suite == 'plugins' && 'stripe' || 'dpas' }}
       GH_TOKEN: ${{ (inputs.from || github.event.client_payload.from) == 'charging' && secrets.FIWARE_ADMIN || secrets.ADMIN }}
       PROXY_REPO: ${{ inputs.repository_A || github.event.client_payload.repository_A }}
       BRANCH_A: ${{ inputs.branch_A || github.event.client_payload.branch_A || 'master' }}
@@ -91,7 +97,7 @@ jobs:
               \"state\": \"pending\",
               \"target_url\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",
               \"description\": \"E2E system tests running...\",
-              \"context\": \"E2E System Tests (${{ matrix.payment_method }})\"
+              \"context\": \"E2E System Tests (${{ matrix.suite }})\"
             }"
 
       - name: System testing (build + execution)
@@ -110,7 +116,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: docker-logs-${{ matrix.payment_method }}
+          name: docker-logs-${{ matrix.suite }}
           path: docker-logs
           retention-days: 7
 
@@ -118,7 +124,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: cypress-screenshots-${{ matrix.payment_method }}
+          name: cypress-screenshots-${{ matrix.suite }}
           path: cypress/screenshots
           retention-days: 7
 
@@ -126,7 +132,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: cypress-videos-${{ matrix.payment_method }}
+          name: cypress-videos-${{ matrix.suite }}
           path: cypress/videos
           retention-days: 1
 
@@ -150,7 +156,7 @@ jobs:
               \"state\": \"success\",
               \"target_url\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",
               \"description\": \"E2E system tests passed\",
-              \"context\": \"E2E System Tests (${{ matrix.payment_method }})\"
+              \"context\": \"E2E System Tests (${{ matrix.suite }})\"
             }"
 
       - name: Create commit status - failure
@@ -173,5 +179,5 @@ jobs:
               \"state\": \"failure\",
               \"target_url\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",
               \"description\": \"E2E system tests failed\",
-              \"context\": \"E2E System Tests (${{ matrix.payment_method }})\"
+              \"context\": \"E2E System Tests (${{ matrix.suite }})\"
             }"

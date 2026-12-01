@@ -14,6 +14,11 @@ on:
       - master
   workflow_dispatch:
     inputs:
+      suite:
+        description: "E2E suite to run"
+        type: choice
+        options: [all, dpas, redsys, plugins]
+        default: all
       tm_version:
         description: "TMForum API version (leave empty to use the default)"
         required: false
@@ -25,18 +30,20 @@ env:
   CHARGING_BRANCH: master
   FRONTEND_REPO: Ficodes/BAE-Frontend
   FRONTEND_BRANCH: main
-  TM_VERSION: ${{ github.event.inputs.tm_version || '1.15.1' }}
+  # Empty means the default defined in api/docker-compose.yml
+  TM_VERSION: ${{ github.event.inputs.tm_version }}
 
 jobs:
   run-system-tests:
+    name: E2E (${{ matrix.suite }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        payment_method: [dpas, redsys]
+        suite: ${{ fromJSON(github.event.inputs.suite == 'dpas' && '["dpas"]' || github.event.inputs.suite == 'redsys' && '["redsys"]' || github.event.inputs.suite == 'plugins' && '["plugins"]' || '["dpas","redsys","plugins"]') }}
     env:
-      BAE_CB_PAYMENT_METHOD: ${{ matrix.payment_method }}
-      CYPRESS_specPattern: ${{ matrix.payment_method == 'redsys' && 'cypress/e2e/{01-happy-journey,04-billing-and-payment-scheduler}.cy.ts' || 'cypress/e2e/**/*.cy.ts' }}
+      E2E_SUITE: ${{ matrix.suite }}
+      BAE_CB_PAYMENT_METHOD: ${{ matrix.suite == 'redsys' && 'redsys' || matrix.suite == 'plugins' && 'stripe' || 'dpas' }}
 
     steps:
       - name: Checkout PR code
@@ -50,7 +57,7 @@ jobs:
           echo "Proxy:    $PROXY_REPO @ $PROXY_BRANCH"
           echo "Charging: $CHARGING_REPO @ $CHARGING_BRANCH"
           echo "Frontend: $FRONTEND_REPO @ $FRONTEND_BRANCH"
-          echo "TM Version: $TM_VERSION"
+          echo "TM Version: ${TM_VERSION:-E2E default}"
 
           ./testing-local.sh \
             "$PROXY_BRANCH" "$PROXY_REPO" \
@@ -62,7 +69,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: docker-logs-${{ matrix.payment_method }}
+          name: docker-logs-${{ matrix.suite }}
           path: docker-logs
           retention-days: 7
 
@@ -70,7 +77,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: cypress-screenshots-${{ matrix.payment_method }}
+          name: cypress-screenshots-${{ matrix.suite }}
           path: cypress/screenshots
           retention-days: 7
 
@@ -78,6 +85,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: cypress-videos-${{ matrix.payment_method }}
+          name: cypress-videos-${{ matrix.suite }}
           path: cypress/videos
           retention-days: 1

@@ -15,7 +15,7 @@
 
 ## Testing Strategy: Configuration-Driven Shared State
 
-This project uses an optimized End-to-End (E2E) testing strategy with Playwright, designed to minimize execution time and avoid redundant data creation.
+This project uses an optimized End-to-End (E2E) testing strategy with Cypress, designed to minimize execution time and avoid redundant data creation.
 
 Because the marketplace flow has heavy sequential dependencies (Catalog $\rightarrow$ Specs $\rightarrow$ Offering), creating fresh foundational data for every single test is highly inefficient.
 
@@ -49,28 +49,31 @@ This ensures deep test coverage without wasting time constantly rebuilding the f
 To deploy the complete system and run the tests:
 
 ```bash
-./testing-local.sh [--headed] [--noTest] <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
+./testing-local.sh [--headed] [--noTest] <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
 ```
 
 **Optional flags:**
 - `--headed` - Run Cypress tests with GUI (default: headless mode)
 - `--noTest` - Skip running tests (only build and deploy the system)
 
+**Optional arguments:**
+- `<tm_version>` - TMForum API image version. When omitted, the version defined in `api/docker-compose.yml` is used; it is kept compatible with the Scorpio version in `scorpiodb/docker-compose.yml`.
+
 **Examples:**
 
 Headless mode (default):
 ```bash
-./testing-local.sh master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 With GUI (headed mode):
 ```bash
-./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 Only build and deploy (skip tests):
 ```bash
-./testing-local.sh --noTest master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --noTest master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 This command:
@@ -104,7 +107,7 @@ npx cypress open --e2e
 
 If nothing is deployed yet, use the `--headed` flag when running the testing script:
 ```bash
-./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 ### You can integrate the tests in your CI/CD
@@ -112,19 +115,18 @@ From your forked BAE-Frontend you can send a PR to the original repo (Ficodes/BA
 This is the minimal text you need to trigger the system testing workflow
 ```txt
 SYSTEM_TESTING: ACTIVATE
-TM_VERSION: 1.3.18
 ```
 And this is for custom testing
 ```txt
 SYSTEM_TESTING: ACTIVATE [needed to activate the workflow]
 PROXY: https://github.com/FIWARE-TMForum/business-ecosystem-logic-proxy/tree/develop [This line is optional; default it will take master branch]
 CHARGING: https://github.com/FIWARE-TMForum/business-ecosystem-charging-backend/tree/develop [This line is optional; default it will take master branch]
-TM_VERSION: 1.3.18
+TM_VERSION: 2.2.0 [This line is optional; default it will take the E2E default version]
 ```
 SYSTEM_TESTING: [needed to activate the workflow]
 PROXY: [This line is optional; default it will take master branch]
 CHARGING: [This line is optional; default it will take master branch]
-TM_VERSION: Mandatory to se the tmforum api version
+TM_VERSION: [This line is optional; default it will take the TMForum API version defined in the E2E repository]
 
 It is going to test your current Pull requested front repo@branch with the repo@branch of proxy and charging (optional) and tmforum api that you previously chose
 
@@ -140,15 +142,15 @@ Create a JSON request file, for example `dispatch.json`:
 
 ```json
 {
-  "ref": "fix/recover-plugins",
+  "ref": "master",
   "inputs": {
+    "suite": "plugins",
     "repository_A": "FIWARE-TMForum/business-ecosystem-logic-proxy",
-    "branch_A": "feat/plugin-recover",
+    "branch_A": "master",
     "repository_B": "FIWARE-TMForum/business-ecosystem-charging-backend",
-    "branch_B": "fix/recover-plugins",
+    "branch_B": "master",
     "repository_frontend": "Ficodes/BAE-Frontend",
-    "branch_frontend": "feat/plugin-recover",
-    "tm_version": "1.15.1",
+    "branch_frontend": "main",
     "pull_request_url": "https://github.com/FIWARE-TMForum/business-ecosystem-charging-backend/pull/123",
     "from": "charging"
   }
@@ -169,13 +171,14 @@ curl --fail-with-body --request POST \
 
 | Input | Required | Meaning / default |
 | --- | --- | --- |
+| `suite` | No | `all` (default), `dpas`, `redsys`, or `plugins`; `all` runs the three cases on separate stacks |
 | `repository_A` | Yes | Proxy repository, `owner/repo` |
 | `branch_A` | No | Proxy branch; `master` |
 | `repository_B` | Yes | Charging repository, `owner/repo` |
 | `branch_B` | No | Charging branch; `master` |
 | `repository_frontend` | Yes | Frontend repository, `owner/repo` |
 | `branch_frontend` | No | Frontend branch; `master` (set `main` explicitly when needed) |
-| `tm_version` | Yes | TMForum API image version |
+| `tm_version` | No | TMForum API image version; empty uses the version defined in `api/docker-compose.yml` |
 | `pull_request_url` | No | Source PR whose head commit receives pending/success/failure statuses; omitted means no status reporting |
 | `from` | No | `charging` selects the existing `FIWARE_ADMIN` status token; other values or omission select `ADMIN` |
 
@@ -196,6 +199,8 @@ the dependency/status fields from `client_payload` to `inputs`, move
 set `ref` explicitly to the E2E repository's default branch (`master`). This
 change must be made in each calling frontend/charging integration; updating only
 this repository cannot change the event those callers send.
+The optional suite selection moves from `client_payload.suite` to
+`inputs.suite`; omitting it continues to run all three cases.
 
 The dispatching credential needs access to the E2E repository and **Actions:
 write** for a fine-grained token (or `repo` scope for a classic PAT). Existing
@@ -226,3 +231,209 @@ and [dispatch event behavior](https://docs.github.com/en/actions/reference/workf
 - Git
 
 **Note:** The script automatically detects if you're on macOS or Linux and adjusts dependency installation accordingly.
+
+## Independent plugin suite
+
+### Run against an existing test stack
+
+Run against a deployed test stack whose frontend, proxy and charging backend all
+include the service/resource plugin feature:
+
+```bash
+npm run test:e2e:plugins
+npm run test:e2e:core
+```
+
+`plugins` selects all `cypress/e2e/plugins/**/*.cy.ts` specs and uses Stripe.
+`core` excludes that directory. For a combined local `all` run that includes
+recurring recovery, configure the stack for Stripe and set
+`BAE_CB_PAYMENT_METHOD=stripe`. To select one plugin spec:
+
+```bash
+npm run test:e2e:plugins -- --spec cypress/e2e/plugins/administration.cy.ts
+```
+
+The deployment script also respects suite selection:
+
+```bash
+E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
+```
+
+The PR and cross-repository workflows have three peer cases in a single flat
+list:
+
+| Case | Specs |
+| --- | --- |
+| `dpas` | Existing full suite, excluding plugin specs |
+| `redsys` | Existing happy-journey and billing/payment-scheduler specs |
+| `plugins` | Plugin administration, specification-to-purchase journeys, and recurring payment recovery (Stripe mock) |
+
+Each case runs once on its own runner and stack, with its own status and
+artifacts. There is no suite/payment-method cross-product. With no selection,
+all three run in parallel. Manual workflow dispatch accepts `suite: all`,
+`dpas`, `redsys`, or `plugins`; repository dispatch accepts the same optional
+`suite` field in `client_payload`. Selecting one runs only that case.
+
+For an already configured stack, `E2E_SUITE=dpas` or `E2E_SUITE=redsys` selects
+the corresponding specs with `npm run test:e2e`. The existing `core` local
+command remains a compatibility alias for non-plugin specs.
+
+Do not run these jobs concurrently against one shared stack: plugin management,
+the payment mock, and termination recovery have global state. Parallelize using
+separate runners/stacks, rather than concurrent Cypress processes against the
+same deployment.
+
+### Plugin coverage
+
+Plugin flows navigate through the account and Browse menus, workspace Back
+buttons, inventory sections, and inventory rows. Checkout follows the
+application's payment redirect. `cy.visit('/')` opens the application when
+establishing or restoring the login session; subsequent view changes use the UI.
+
+- Administration separately tests service/resource installation, immediate editor
+  availability, upgrades with stable category IDs, equal/older version conflicts,
+  malformed uploads, deletion confirmation/cancellation, removal and anonymous
+  access rejection.
+- Each journey creates its own service/resource specifications, catalog, product,
+  offering and purchase, and ensures a real billing address exists. No core happy-journey data or
+  administration-test execution is required.
+- Journey variants cover file/form plugins, restored and edited configuration,
+  mandatory fields and explicit boolean `false`, backend validation of tampered
+  payloads, pre-hook rejection followed by correction, tolerated post-hook
+  failure, blocked activation, manual/payment-automatic procurement, and
+  termination, including a rejected termination notification that must not
+  block the termination.
+- Assertions inspect real callback arguments and inventory state. File journeys
+  click Download as the purchaser in both service and resource inventory and
+  verify that the downloaded file matches the uploaded contents. No callback or
+  catalog response is stubbed. Bundles and unwired lifecycle hooks are excluded.
+
+The tests use the frontend's account-menu, dynamic plugin-field, managed-file,
+save/discard, confirmation-dialog and inventory entity-ID hooks. The controls
+below still need dedicated hooks; the tests currently use their visible text or
+scoped HTML structure. Paths below are relative to
+`BAE-Frontend/src/app/`:
+
+| Proposed `data-cy` | Control | Frontend template |
+| --- | --- | --- |
+| `inventoryProductOpen` | Product title button | `pages/product-inventory/inventory-items/inventory-products/inventory-products.component.html:69` |
+| `inventoryCardStatus` | Product status badge | `pages/product-inventory/inventory-items/inventory-products/inventory-products.component.html:58` |
+| `closeInvoiceDetails` | Invoice detail Close button | `pages/product-orders/sections/invoices-info/invoices-info.component.html:167` |
+| `offerCancel` | Cancel on the first offering-editor step | `shared/forms/offer/offer.component.html:724` |
+
+### Fixtures and prerequisites
+
+The suite uses the IDM administrator and `SELLER ORG` / `BUYER ORG` created by
+`testing-local.sh`, the normal billing mock, Python 3 on the test runner, and
+Docker access to charging. Optional environment settings:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `BAE_E2E_CHARGING_CONTAINER` | `charging-docker-charging-1` | Charging container used by fixture/recovery tasks |
+| `BAE_E2E_PYTHON` | `python3` | Python executable used to generate fixture ZIPs |
+| `BAE_E2E_CHARGING_PYTHON` | `python3.9` | Python executable with Django inside charging |
+| `CYPRESS_PROXY_URL` | `http://localhost:8004` | Proxy URL for authenticated assertion requests |
+| `CYPRESS_CHARGING_URL` | `http://localhost:8006` | Charging API used by core scheduler checks |
+| `CYPRESS_TMF_URL` | `http://localhost:8633` | TMForum APIs used by core checks |
+| `CYPRESS_SCORPIO_URL` | `http://localhost:1026` | Context broker used by core billing checks |
+| `CYPRESS_IDM_ORIGIN` | `http://idm.docker:3000` | Browser origin for IDM login |
+| `CYPRESS_BILLING_SERVER_URL` | `http://localhost:4201` | Billing mock URL used by Cypress |
+
+`cypress/plugins/fixture.py` builds self-contained service/resource packages with
+the current manifest and hook interfaces. Each invocation of Cypress uses unique
+plugin IDs and entity names. ZIPs are generated under ignored
+`cypress/.plugins/<run-id>/`; no packages from another repository are copied or
+required. Journey setup installs fixtures through charging's real `loadplugin`
+command. The administration test instead exercises installation through the UI
+using separate plugin IDs.
+
+Callbacks record positional and keyword arguments, including the renewal
+`customer_bill_id`, and append JSON records under
+`/tmp/bae-e2e-plugins-<run-id>.jsonl` inside charging, protected by file locks across workers. A separate run-scoped failure
+file enables deliberate hook rejection and is reset after every journey. This
+requires one charging container with a shared local filesystem. Termination
+hooks are notifications: the notification-failure journey rejects one and
+verifies that the product is still terminated and no pending termination remains.
+
+Administration removes its unused packages. Journeys retire their own catalog
+entities after each case so later scenarios do not depend on growing selector
+lists. Specifications and purchased inventory retain their plugin references;
+tear down the disposable stack using the normal cleanup procedure. Names isolate
+repeat runs, but do not replace stack isolation.
+
+### Recurring payment recovery with plugins
+
+The recurring payment recovery test is part of the `plugins` suite, which uses
+the Stripe mock for all purchases and is included in CI `all`. Deploy it with
+the deployment script:
+
+```bash
+E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
+```
+
+For an existing isolated stack configured with `BAE_CB_PAYMENT_METHOD=stripe`,
+`BAE_CB_BILLING_ENGINE=local`, `BAE_CB_BILLING_BY_HTTP_TEST_ENABLED=True`, and
+`BAE_CB_STRIPE_TEST_API_BASE` pointing to this repository's billing mock:
+
+```bash
+npm run test:e2e:plugins
+```
+
+This test creates its own service/resource plugins and a monthly prepaid offering,
+purchases using automatic procurement, pays one renewal, then fails the next
+renewal and a recovery attempt. It checks callback parties, specifications,
+realizing instances, product, order, contract, and the successful renewal bill ID.
+The failed bill must produce no renewal callback, and neither failed attempt may
+terminate the active product within the grace period.
+
+Billing periods advance through the existing scheduler `date` parameter, derived
+from the actual applied rate's period end, including calendar-month boundaries.
+The test verifies no bill is created just before expiry. Recovery uses a separate
+clock: `payments:expireRecovery` ages only the test bill's `first_failed_at` beyond
+the configured grace period (72 hours by default). It requires an existing failed
+payment, a retry, a confirmed failed provider status, an active product, and a
+bill/product association belonging to the current Cypress run. It does not change
+inventory states or bill amounts. The real payment scheduler terminates the product
+and service, suspends the resource, and places the unpaid bill `onHold`. Another
+scheduler run must leave the payment record and callback counts unchanged.
+
+`payments:prepare` removes charging's scheduled cron jobs on this disposable stack
+so automatic runs cannot race the explicitly triggered schedulers. Use a fresh
+stack for the plugin suite. Teardown removes the stack, and normal charging
+startup reinstalls its cron jobs.
+
+### Pull accounting and pay-per-use billing
+
+`cypress/e2e/plugins/pay-per-use.cy.ts` runs in the existing Stripe-backed
+`plugins` suite. It creates its own provider usage specification, with
+`api_calls` and `storage_gb` metrics, and links service/resource plugins using
+`pull_accounting: true` to an automatically procured, usage-only offering.
+Checkout activates the purchase without creating an upfront customer bill.
+
+The fixture plugins return pending accounting batches through the real base
+`on_usage_refresh` handler. `accounting:queue` writes only fixture input, scoped
+by run, plugin and realizing instance; `accounting:run` executes
+`manage.py accounting_scheduler` by name, the same command the configured cron
+job calls, so the test also covers Django's command discovery.
+Each case terminates its own fixture purchase through inventory termination and
+retires its catalog records, including the usage specification, to keep later
+scheduler runs independent. The test checks callback context and the usage
+documents created by charging, including the purchased product and provider
+specification references. Empty subsequent pulls must create no duplicate usage.
+
+Billing is triggered with explicit calendar-month dates. Pending final records
+must be pulled by billing itself and included in the first bill: 30 calls at
+EUR 0.20 plus 6 GB at EUR 0.50 produce EUR 9.00 before tax and EUR 10.89 with
+21% VAT. Records exactly at the period end belong to the next bill, which totals
+EUR 3.40 before tax and EUR 4.11 with VAT. Applied rates, bill totals, usage states,
+and repeated scheduler execution are checked through the APIs. No real monthly
+waits are required.
+
+A second independent purchase verifies that a plugin collection failure creates
+no bill or applied rates, then bills the retained batch after the failure clears.
+The fixture's single-consumption queue models a provider's pending accounting;
+this does not establish deduplication of arbitrary repeated provider records.
+
+```bash
+npm run test:e2e:plugins -- --spec cypress/e2e/plugins/pay-per-use.cy.ts
+```

@@ -1,4 +1,7 @@
 import { HAPPY_JOURNEY } from '../support/happy-journey-constants'
+import { assertInventoryProductStatus, getInventoryProduct, openInventory, openInventoryProduct, openProductInventory } from '../support/inventory'
+import { openAccountPage, openSearch } from '../support/navigation'
+import { completeOrganizationProfiles } from '../support/organization'
 import {
   addToCartAndWait,
   createCatalog,
@@ -26,6 +29,10 @@ describe('Happy Journey E2E', {
   beforeEach(() => {
     cy.clearBilling()
     cy.loginAsAdmin()
+    // On a fresh stack this completes the starting organization (SELLER) through
+    // the incomplete-organization notice and BUYER through its profile page.
+    completeOrganizationProfiles()
+    cy.changeSessionTo('SELLER ORG')
     cy.on('uncaught:exception', (err) => {
       // Log all errors to help debug
       console.error('Uncaught exception:', err.message)
@@ -46,36 +53,9 @@ describe('Happy Journey E2E', {
     cy.intercept('POST', '**/account/billingAccount').as('saveBilling')
     cy.intercept('GET', '**/account/billingAccount*').as('getBilling')
 
-    // Preliminary step: Complete SELLER through the modal and BUYER through Profile.
-    cy.intercept('PATCH', '**/party/organization/*').as('updateOrganization')
-    cy.visit('/dashboard')
-    cy.getBySel('organizationProfileNotice').should('be.visible')
-    cy.getBySel('organizationNoticeCountry').select('ES')
-    cy.getBySel('organizationNoticeEmail').type('seller@test.com')
-    cy.getBySel('saveOrganizationProfileNotice').click()
-    cy.wait('@updateOrganization')
-    cy.getBySel('organizationProfileNotice').should('not.exist')
-
-    cy.changeSessionTo('BUYER ORG')
-    cy.getBySel('closeOrganizationProfileNotice').click()
-    cy.visit('/profile')
-    // Reloading the page shows the incomplete organization notice again.
-    cy.getBySel('closeOrganizationProfileNotice').click()
-    cy.getBySel('orgCountry').select('ES')
-    cy.get('org-info #contactTitle').type('Email')
-    cy.get('org-info input[formControlName="email"]').filter(':visible').type('buyer@test.com')
-    cy.getBySel('saveOrgProfile').click()
-    cy.getBySel('orgUpdate').click()
-    cy.wait('@updateOrganization')
-    cy.changeSessionTo('SELLER ORG')
-
     createUsageSpec(HAPPY_JOURNEY.metric)
 
     // Leave the shared usage specification ready for usage-based offering prices.
-    waitForInitialPaginatedList('**/usage/usageSpecification?*', () => {
-      cy.visit('/my-offerings')
-      cy.getBySel('usageSpecSection').click()
-    })
     clickLoadMoreUntilGone(10, '[data-cy="usageSpecRow"]')
 
     cy.intercept('PATCH', '**/usage/usageSpecification/*').as('validateHappyUsageSpec')
@@ -162,7 +142,7 @@ describe('Happy Journey E2E', {
 
     // Verify Catalog exists in table
     waitForInitialPaginatedList('**/catalog/catalog?*', () => {
-      cy.visit('/my-offerings')
+      openAccountPage('offerings')
       cy.getBySel('catalogSection').click()
     })
     waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
@@ -197,7 +177,7 @@ describe('Happy Journey E2E', {
     // Step 7: Add offer to cart
     // ============================================
     cy.intercept('GET', '**/shoppingCart/item/').as('cartItem')
-    cy.visit('/search')
+    openSearch()
     cy.wait('@cartItem')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
@@ -240,14 +220,12 @@ describe('Happy Journey E2E', {
     cy.wait('@getBilling')
     // Wait for the billing address to be processed and selected
     cy.wait(2000)
-    cy.deferPaymentRedirect()
+    cy.intercept('**/charging/api/orderManagement/orders/confirm/').as('checkin')
     cy.getBySel('checkout').should('be.visible').should('not.be.disabled').click()
     cy.wait('@createOrder')
-    cy.waitForOrdersBeforePayment()
-    cy.intercept('**/charging/api/orderManagement/orders/confirm/').as('checkin')
-    cy.completePayment()
+    cy.completePayment({ followRedirect: true })
     cy.wait('@checkin')
-    cy.waitForOrdersAfterPayment()
+    cy.wait('@getOrders')
     cy.wait('@getBilling')
 
     // ============================================
@@ -267,28 +245,27 @@ describe('Happy Journey E2E', {
     // Step 10: Verify Product Inventory
     // ============================================
 
-    cy.visit('/product-inventory')
-    cy.getBySel('productInventory').contains('[data-cy="productInventory"]', offeringName).contains('active')
+    openProductInventory('active')
+    for (const view of ['Grid', 'List']) {
+      cy.getBySel(`inventory${view}View`).click().should('have.attr', 'aria-pressed', 'true')
+      getInventoryProduct(offeringName).should('have.attr', 'data-view-mode', view.toLowerCase())
+      assertInventoryProductStatus(offeringName, 'active')
+    }
+    openInventoryProduct(offeringName)
 
     // ============================================
     // Step 11: Verify service Inventory
     // ============================================
-    cy.intercept('GET', '**/serviceInventory/service?*').as('getServiceInventory')
-    cy.getBySel('inventoryServices').click()
-
-    // Verify service spec appears
-    cy.wait('@getServiceInventory')
-    cy.contains(HAPPY_JOURNEY.serviceSpec.name).should('be.visible')
+    openInventory('services', 'reserved')
+    clickLoadMoreUntilGone(30, '[data-cy="inventoryRow"]')
+    cy.contains('[data-cy="inventoryRow"]', HAPPY_JOURNEY.serviceSpec.name).should('be.visible')
 
     // ============================================
     // Step 12: Verify resources Inventory
     // ============================================
-    cy.intercept('GET', '**/resourceInventory/resource?*').as('getResourceInventory')
-    cy.getBySel('inventoryResources').click()
-
-    // Verify resource spec appears
-    cy.wait('@getResourceInventory')
-    cy.contains(HAPPY_JOURNEY.resourceSpec.name).should('be.visible')
+    openInventory('resources', 'reserved')
+    clickLoadMoreUntilGone(30, '[data-cy="inventoryRow"]')
+    cy.contains('[data-cy="inventoryRow"]', HAPPY_JOURNEY.resourceSpec.name).should('be.visible')
 
   })
 })

@@ -37,8 +37,9 @@ FRONTEND_REPO=${ARGS[5]}
 TM_VERSION=${ARGS[6]}
 
 
-if [[ -z $PROXY_BR || -z $CHARGING_BR || -z $FRONTEND_BR || -z $TM_VERSION || -z $PROXY_REPO || -z $CHARGING_REPO || -z $FRONTEND_REPO ]]; then
-    echo -e "use structure: command [--headed] [--noTest] PROXY_BRANCH PROXY_REPO CHARGING_BRANCH CHARGING_REPO FRONTEND_BRANCH FRONTEND_REPO TMFORUM_VERSION\033[0m"
+if [[ -z $PROXY_BR || -z $CHARGING_BR || -z $FRONTEND_BR || -z $PROXY_REPO || -z $CHARGING_REPO || -z $FRONTEND_REPO ]]; then
+    echo -e "use structure: command [--headed] [--noTest] PROXY_BRANCH PROXY_REPO CHARGING_BRANCH CHARGING_REPO FRONTEND_BRANCH FRONTEND_REPO [TMFORUM_VERSION]\033[0m"
+    echo -e "  TMFORUM_VERSION is optional; when empty, the version defined in api/docker-compose.yml is used\033[0m"
     echo -e "\033[33mOptional flags:\033[0m"
     echo -e "  --headed    Run Cypress tests with GUI (default: headless)\033[0m"
     echo -e "  --noTest    Skip running tests (only build and deploy)\033[0m"
@@ -211,6 +212,8 @@ echo -e "\033[35mscorpio deployed\033[0m"
 cd ..
 
 cd api
+# An empty TM_VERSION makes docker compose use the default from api/docker-compose.yml,
+# which is kept compatible with the Scorpio version in scorpiodb/docker-compose.yml
 export TM_VERSION
 docker compose up -d > /dev/null 2>&1
 echo -e "\033[35mtmforum api deployed\033[0m"

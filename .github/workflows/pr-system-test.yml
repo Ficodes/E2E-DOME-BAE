@@ -30,7 +30,8 @@ env:
   CHARGING_BRANCH: master
   FRONTEND_REPO: Ficodes/BAE-Frontend
   FRONTEND_BRANCH: main
-  TM_VERSION: ${{ github.event.inputs.tm_version || '1.15.1' }}
+  # Empty means the default defined in api/docker-compose.yml
+  TM_VERSION: ${{ github.event.inputs.tm_version }}
 
 jobs:
   run-system-tests:
@@ -56,7 +57,7 @@ jobs:
           echo "Proxy:    $PROXY_REPO @ $PROXY_BRANCH"
           echo "Charging: $CHARGING_REPO @ $CHARGING_BRANCH"
           echo "Frontend: $FRONTEND_REPO @ $FRONTEND_BRANCH"
-          echo "TM Version: $TM_VERSION"
+          echo "TM Version: ${TM_VERSION:-E2E default}"
 
           ./testing-local.sh \
             "$PROXY_BRANCH" "$PROXY_REPO" \

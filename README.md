@@ -49,28 +49,31 @@ This ensures deep test coverage without wasting time constantly rebuilding the f
 To deploy the complete system and run the tests:
 
 ```bash
-./testing-local.sh [--headed] [--noTest] <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
+./testing-local.sh [--headed] [--noTest] <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
 ```
 
 **Optional flags:**
 - `--headed` - Run Cypress tests with GUI (default: headless mode)
 - `--noTest` - Skip running tests (only build and deploy the system)
 
+**Optional arguments:**
+- `<tm_version>` - TMForum API image version. When omitted, the version defined in `api/docker-compose.yml` is used; it is kept compatible with the Scorpio version in `scorpiodb/docker-compose.yml`.
+
 **Examples:**
 
 Headless mode (default):
 ```bash
-./testing-local.sh master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 With GUI (headed mode):
 ```bash
-./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 Only build and deploy (skip tests):
 ```bash
-./testing-local.sh --noTest master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --noTest master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 This command:
@@ -104,7 +107,7 @@ npx cypress open --e2e
 
 If nothing is deployed yet, use the `--headed` flag when running the testing script:
 ```bash
-./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend 1.3.18
+./testing-local.sh --headed master FIWARE-TMForum/business-ecosystem-logic-proxy master FIWARE-TMForum/business-ecosystem-charging-backend main Ficodes/BAE-Frontend
 ```
 
 ### You can integrate the tests in your CI/CD
@@ -112,19 +115,18 @@ From your forked BAE-Frontend you can send a PR to the original repo (Ficodes/BA
 This is the minimal text you need to trigger the system testing workflow
 ```txt
 SYSTEM_TESTING: ACTIVATE
-TM_VERSION: 1.3.18
 ```
 And this is for custom testing
 ```txt
 SYSTEM_TESTING: ACTIVATE [needed to activate the workflow]
 PROXY: https://github.com/FIWARE-TMForum/business-ecosystem-logic-proxy/tree/develop [This line is optional; default it will take master branch]
 CHARGING: https://github.com/FIWARE-TMForum/business-ecosystem-charging-backend/tree/develop [This line is optional; default it will take master branch]
-TM_VERSION: 1.3.18
+TM_VERSION: 2.2.0 [This line is optional; default it will take the E2E default version]
 ```
 SYSTEM_TESTING: [needed to activate the workflow]
 PROXY: [This line is optional; default it will take master branch]
 CHARGING: [This line is optional; default it will take master branch]
-TM_VERSION: Mandatory to se the tmforum api version
+TM_VERSION: [This line is optional; default it will take the TMForum API version defined in the E2E repository]
 
 It is going to test your current Pull requested front repo@branch with the repo@branch of proxy and charging (optional) and tmforum api that you previously chose
 
@@ -149,7 +151,6 @@ Create a JSON request file, for example `dispatch.json`:
     "branch_B": "master",
     "repository_frontend": "Ficodes/BAE-Frontend",
     "branch_frontend": "main",
-    "tm_version": "1.15.1",
     "pull_request_url": "https://github.com/FIWARE-TMForum/business-ecosystem-charging-backend/pull/123",
     "from": "charging"
   }
@@ -177,7 +178,7 @@ curl --fail-with-body --request POST \
 | `branch_B` | No | Charging branch; `master` |
 | `repository_frontend` | Yes | Frontend repository, `owner/repo` |
 | `branch_frontend` | No | Frontend branch; `master` (set `main` explicitly when needed) |
-| `tm_version` | Yes | TMForum API image version |
+| `tm_version` | No | TMForum API image version; empty uses the version defined in `api/docker-compose.yml` |
 | `pull_request_url` | No | Source PR whose head commit receives pending/success/failure statuses; omitted means no status reporting |
 | `from` | No | `charging` selects the existing `FIWARE_ADMIN` status token; other values or omission select `ADMIN` |
 
@@ -255,7 +256,7 @@ npm run test:e2e:plugins -- --spec cypress/e2e/plugins/administration.cy.ts
 The deployment script also respects suite selection:
 
 ```bash
-E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
+E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
 ```
 
 The PR and cross-repository workflows have three peer cases in a single flat
@@ -367,7 +368,7 @@ the Stripe mock for all purchases and is included in CI `all`. Deploy it with
 the deployment script:
 
 ```bash
-E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
+E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> [<tm_version>]
 ```
 
 For an existing isolated stack configured with `BAE_CB_PAYMENT_METHOD=stripe`,

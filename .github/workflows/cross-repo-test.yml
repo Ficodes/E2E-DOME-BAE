@@ -34,9 +34,9 @@ on:
         type: string
         default: master
       tm_version:
-        description: "TMForum API image version"
+        description: "TMForum API image version (leave empty to use the E2E default)"
         type: string
-        required: true
+        required: false
       pull_request_url:
         description: "Optional source PR URL for commit status reporting"
         type: string

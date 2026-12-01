@@ -5,11 +5,14 @@ const suite = process.env.E2E_SUITE || 'all'
 if (!['all', 'dpas', 'redsys', 'plugins', 'core'].includes(suite)) throw new Error(`Unknown E2E_SUITE: ${suite}`)
 // Keep core as a compatibility alias for existing local commands.
 const nonPluginSuite = ['dpas', 'redsys', 'core'].includes(suite)
-const recurringSpec = 'cypress/e2e/plugins/recurring-payment-recovery.cy.ts'
+const stripeOnlySpecs = [
+  'cypress/e2e/plugins/recurring-payment-recovery.cy.ts',
+  'cypress/e2e/plugins/pay-per-use.cy.ts'
+]
 const paymentMethod = suite === 'plugins' ? 'stripe'
   : ['dpas', 'redsys'].includes(suite) ? suite : process.env.BAE_CB_PAYMENT_METHOD || 'dpas'
 const excludedSpecs = nonPluginSuite ? ['cypress/e2e/plugins/**/*.cy.ts']
-  : paymentMethod !== 'stripe' ? [recurringSpec] : []
+  : paymentMethod !== 'stripe' ? stripeOnlySpecs : []
 const specPattern = suite === 'plugins' ? 'cypress/e2e/plugins/**/*.cy.ts'
   : suite === 'redsys' ? 'cypress/e2e/{01-happy-journey,04-billing-and-payment-scheduler}.cy.ts'
   : 'cypress/e2e/**/*.cy.ts'

@@ -42,13 +42,46 @@ subprocess.run([sys.executable, str(entry)] + ${JSON.stringify(args)}, cwd=str(e
   }
 
   return {
+    'accounting:run'() {
+      // Run the command by name, as the configured cron job does, so the test
+      // also fails if Django can no longer discover it.
+      manage(['accounting_scheduler'])
+      return null
+    },
+    'accounting:cleanupPurchase'(productId: string) {
+      manage(['shell', '-c', `from wstore.ordering.inventory_client import InventoryClient
+inventory = InventoryClient()
+product = inventory.get_product(${JSON.stringify(productId)})
+instances = [inventory.get_service(ref['id']) for ref in product.get('realizingService', [])]
+instances += [inventory.get_resource(ref['id']) for ref in product.get('realizingResource', [])]
+if len(instances) != 2 or any(${JSON.stringify(runId)} not in instance.get('name', '') for instance in instances):
+ raise RuntimeError('Expected a purchase belonging to this Cypress run')
+if product.get('status') != 'terminated': inventory.terminate_product(product['id'])`])
+      return null
+    },
+    'accounting:queue'(options: { pluginId: string; instanceId: string; records: { date: string; unit: string; value: string }[] }) {
+      if (!options.pluginId.includes(runId) || !options.instanceId) throw new Error('Expected a fixture from this Cypress run')
+      docker(`import json, pathlib, fcntl
+options = json.loads(${JSON.stringify(JSON.stringify(options))})
+p = pathlib.Path('/tmp/bae-e2e-plugins-${runId}.accounting.json')
+with p.open('a+') as pending:
+ fcntl.flock(pending, fcntl.LOCK_EX)
+ pending.seek(0)
+ state = json.loads(pending.read() or '{}')
+ key = options['pluginId'] + ':' + options['instanceId']
+ if state.get(key): raise RuntimeError('Previous accounting batch is still pending')
+ state[key] = options['records']
+ pending.seek(0); pending.truncate(); pending.write(json.dumps(state)); pending.flush()`)
+      return null
+    },
     'payments:prepare'() { return paymentTask('prepare', null) },
     'payments:record'(options: { customerBillId: string; productId: string }) { return paymentTask('record', options) },
     'payments:expireRecovery'(options: { customerBillId: string; productId: string }) { return paymentTask('expireRecovery', options) },
-    'plugins:build'(options: { domain: 'service' | 'resource'; requiresFile: boolean; version?: string; purpose?: string }) {
+    'plugins:build'(options: { domain: 'service' | 'resource'; requiresFile: boolean; version?: string; purpose?: string; pullAccounting?: boolean; metrics?: string[] }) {
       return JSON.parse(run(python, ['cypress/plugins/fixture.py', JSON.stringify({
         destination, run_id: runId, domain: options.domain, requires_file: options.requiresFile,
-        version: options.version || '1.0', purpose: options.purpose || 'journey'
+        version: options.version || '1.0', purpose: options.purpose || 'journey',
+        pull_accounting: options.pullAccounting || false, metrics: options.metrics || []
       })]))
     },
     // Fixture setup uses the real CLI, independently of the administration UI test.
@@ -80,10 +113,6 @@ else: print('[]')`))
       const count = Number(output.split('\n').pop())
       if (!Number.isFinite(count)) throw new Error(`Cannot read pending termination count: ${output}`)
       return count
-    },
-    'plugins:recover'() {
-      manage(['retry_pending_terminations'])
-      return null
     },
     'plugins:fail'(failure: { pluginId: string; hook: string; entityName?: string } | null) {
       docker(`import json, pathlib, os

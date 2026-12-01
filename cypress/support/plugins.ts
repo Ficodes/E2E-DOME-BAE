@@ -2,7 +2,7 @@ import {
   addToCartAndWait, createCatalog, createOffering, createProductSpec,
   updateCatalogStatus, updateOffering, updateProductSpecStatus,
   updateResourceSpecStatus, updateServiceSpecStatus, waitForInitialPaginatedList, waitForPaginatedTab, clickLoadMoreUntilGone,
-  clickLoadMoreUntilFound
+  clickLoadMoreUntilFound, PriceComponent
 } from './form-helpers'
 import { confirmOrderAction, waitForOrderList } from './global-state-flows'
 import { openAccountPage, openSearch } from './navigation'
@@ -15,13 +15,13 @@ export interface TestPlugin {
   id: string; name: string; type: Domain; version: string; requiresFile: boolean; path: string; categoryId: string
 }
 export interface HookEvent {
-  pluginId: string; hook: string; version: string; rejected: boolean; time: number; args: any[]; kwargs: Record<string, any>
+  pluginId: string; hook: string; version: string; rejected: boolean; time: number; args: any[]; kwargs: Record<string, any>; result?: any
 }
 export interface CatalogRecord { path: string; id: string }
 
 export function trackCatalogRecords(records: CatalogRecord[]) {
   const paths = ['/catalog/productOffering', '/catalog/productSpecification',
-    '/service/serviceSpecification', '/resource/resourceSpecification', '/catalog/catalog']
+    '/service/serviceSpecification', '/resource/resourceSpecification', '/catalog/catalog', '/usage/usageSpecification']
   cy.intercept({ method: 'POST', url: '**', middleware: true }, request => {
     const pathname = new URL(request.url).pathname.replace(/\/$/, '')
     const target = paths.find(path => pathname.endsWith('/' + path.split('/').pop()))
@@ -40,7 +40,7 @@ export function retireCatalogRecords(records: CatalogRecord[]) {
     // Cleanup must also work when an expected failure leaves a blocking dialog
     // or checkout spinner. Retire only this case's records as their seller.
     for (const path of ['/catalog/productOffering', '/catalog/productSpecification',
-      '/service/serviceSpecification', '/resource/resourceSpecification', '/catalog/catalog']) {
+      '/service/serviceSpecification', '/resource/resourceSpecification', '/catalog/catalog', '/usage/usageSpecification']) {
       for (const record of records.filter(record => record.path === path)) {
         api('PATCH', `${path}/${encodeURIComponent(record.id)}`, { lifecycleStatus: 'Retired' }, true, seller.id)
           .its('status').should('be.oneOf', [200, 204])
@@ -60,12 +60,12 @@ export function usePersonalSession() {
   })
 }
 
-export function buildPlugin(domain: Domain, requiresFile: boolean, purpose: string, version = '1.0') {
-  return cy.task<TestPlugin>('plugins:build', { domain, requiresFile, purpose, version })
+export function buildPlugin(domain: Domain, requiresFile: boolean, purpose: string, version = '1.0', metrics?: string[]) {
+  return cy.task<TestPlugin>('plugins:build', { domain, requiresFile, purpose, version, pullAccounting: !!metrics, metrics })
 }
 
-export function installFixture(domain: Domain, requiresFile: boolean, purpose: string): Cypress.Chainable<TestPlugin> {
-  return buildPlugin(domain, requiresFile, purpose).then(plugin => {
+export function installFixture(domain: Domain, requiresFile: boolean, purpose: string, metrics?: string[]): Cypress.Chainable<TestPlugin> {
+  return buildPlugin(domain, requiresFile, purpose, '1.0', metrics).then(plugin => {
     return cy.task('plugins:install', plugin.path, { timeout: 120000 }).then(() => {
       return api('GET', `${assetTypes}/${plugin.id}`).then(({ body }) => {
         expect(body.categoryId).to.be.a('string').and.not.be.empty
@@ -247,7 +247,7 @@ export function launchSpec(plugin: TestPlugin, name: string) {
   else updateResourceSpecStatus({ name, status: 'launched' })
 }
 
-export function publishProduct(name: string, service: string, resource: string, procurement = 'automatic', subscription = false) {
+export function publishProduct(name: string, service: string, resource: string, procurement = 'automatic', subscription = false, priceComponents?: PriceComponent[]) {
   createCatalog({ name: `${name} catalog`, description: 'Plugin journey catalog' })
   updateCatalogStatus({ name: `${name} catalog`, status: 'launched' })
   createProductSpec({ name: `${name} product`, description: 'Plugin journey product',
@@ -257,13 +257,14 @@ export function publishProduct(name: string, service: string, resource: string, 
     detailedDescription: 'Plugin lifecycle E2E', productSpecName: `${name} product`,
     catalogName: `${name} catalog`, mode: 'paid', procurement,
     pricePlan: { name: 'Plugin plan' },
+    priceComponents,
     priceComponent: subscription
       ? { name: 'Plugin subscription', description: 'Monthly prepaid subscription', price: 5.2, type: 'recurring-prepaid', recurringPeriod: 'month' }
       : { name: 'Plugin one time', description: 'Plugin purchase', price: 5.2, type: 'one time' } })
   updateOffering({ name: `${name} offering`, status: 'launched' })
 }
 
-export function checkout(name: string, procurement = 'automatic', subscription = false, activationFailure = false) {
+export function checkout(name: string, procurement = 'automatic', subscription = false, activationFailure = false, usagePreview = false) {
   openAccountPage('profile')
   cy.getBySel('orgCountry').select('ES')
   cy.getBySel('orgUpdate').click()
@@ -301,6 +302,7 @@ export function checkout(name: string, procurement = 'automatic', subscription =
   cy.openAddToCartDrawerFromSearch(`${name} offering`)
   cy.getBySel('toCartDrawer').filter(':visible').within(() => {
     cy.contains('Plugin plan').click()
+    if (usagePreview) cy.getBySel('offerMetric').find('input').each(input => cy.wrap(input).clear().type('1'))
     cy.getBySel('acceptTermsCheckbox').check()
     addToCartAndWait()
   })
@@ -356,7 +358,7 @@ export function completeManualOrder(procurement: string) {
   cy.changeSessionTo('BUYER ORG')
 }
 
-export function terminatePurchase(name: string, expectCleanupFailure = false) {
+export function terminatePurchase(name: string) {
   openActiveProducts()
   cy.contains('[data-cy="productInventory"]', `${name} offering`).within(() => {
     cy.getBySel('terminateInvProduct').click()
@@ -369,8 +371,7 @@ export function terminatePurchase(name: string, expectCleanupFailure = false) {
   cy.getBySel('inventoryBillingModal').find('[data-cy="confirmInventoryBilling"]').should('be.enabled').click()
   cy.wait('@terminateOrder').then(({ request, response }) => {
     expect(request.body.productOrderItem[0].action).to.eq('delete')
-    if (expectCleanupFailure) expect(response?.statusCode).to.be.within(400, 599)
-    else expect(response?.statusCode, 'successful cancellation').to.eq(201)
+    expect(response?.statusCode, 'successful cancellation').to.eq(201)
   })
 }
 

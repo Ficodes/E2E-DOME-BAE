@@ -17,7 +17,7 @@ describe('Plugin specification to purchase E2E', () => {
   })
 
   const scenarios: { key: string; serviceFile: boolean; resourceFile: boolean; edit: boolean;
-    failure?: 'pre' | 'post'; activationFailure?: boolean; procurement?: string; termination?: 'success' | 'retry' }[] = [
+    failure?: 'pre' | 'post'; activationFailure?: boolean; procurement?: string; termination?: 'success' | 'notificationFailure' }[] = [
     { key: 'files', serviceFile: true, resourceFile: true, edit: false },
     { key: 'forms-edited', serviceFile: false, resourceFile: false, edit: true },
     { key: 'files-edited', serviceFile: true, resourceFile: true, edit: true },
@@ -27,7 +27,7 @@ describe('Plugin specification to purchase E2E', () => {
     { key: 'manual', serviceFile: false, resourceFile: false, edit: false, procurement: 'manual' },
     { key: 'payment-automatic', serviceFile: false, resourceFile: false, edit: false, procurement: 'payment-automatic' },
     { key: 'termination', serviceFile: false, resourceFile: true, edit: false, termination: 'success' },
-    { key: 'termination-retry', serviceFile: true, resourceFile: false, edit: false, termination: 'retry' }
+    { key: 'termination-notification-failure', serviceFile: true, resourceFile: false, edit: false, termination: 'notificationFailure' }
   ]
 
   const selectedScenarios = String(Cypress.env('PLUGIN_SCENARIO') || '').split(',').map(key => key.trim()).filter(Boolean)
@@ -115,24 +115,18 @@ describe('Plugin specification to purchase E2E', () => {
           if (scenario.termination) {
             waitForHook(service, 'on_service_activation', `${name} service`).then(events => {
               const productId = events[0].args[3].id
-              if (scenario.termination === 'retry') cy.task('plugins:fail', {
+              // Termination hooks are notifications: a plugin failure is logged by
+              // charging but must neither block the termination nor leave it pending.
+              const notificationFailure = scenario.termination === 'notificationFailure'
+              if (notificationFailure) cy.task('plugins:fail', {
                 pluginId: service.id, hook: 'on_service_termination', entityName: `${name} service`
               })
-              terminatePurchase(name, scenario.termination === 'retry')
+              terminatePurchase(name)
               waitForHook(service, 'on_service_termination', `${name} service`).then(cleanups => {
-                expect(cleanups[0].rejected).to.eq(scenario.termination === 'retry')
+                expect(cleanups).to.have.length(1)
+                expect(cleanups[0].rejected).to.eq(notificationFailure)
               })
-              if (scenario.termination === 'retry') {
-                cy.task('plugins:pending', productId).should('eq', 1)
-                api('GET', `/inventory/product/${encodeURIComponent(productId)}`).its('body.status').should('eq', 'active')
-                assertNoHook(resource, 'on_resource_termination', `${name} resource`)
-                cy.task('plugins:fail', null)
-                cy.task('plugins:recover', null, { timeout: 120000 })
-                waitForHook(service, 'on_service_termination', `${name} service`).then(cleanups => {
-                  expect(cleanups).to.have.length(2)
-                  expect(cleanups.map(event => event.rejected)).to.deep.eq([true, false])
-                })
-              }
+              if (notificationFailure) cy.task('plugins:fail', null)
               cy.task('plugins:pending', productId).should('eq', 0)
               api('GET', `/inventory/product/${encodeURIComponent(productId)}`).its('body.status').should('eq', 'terminated')
               waitForHook(resource, 'on_resource_termination', `${name} resource`).then(cleanups => {

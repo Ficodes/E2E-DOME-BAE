@@ -140,15 +140,15 @@ Create a JSON request file, for example `dispatch.json`:
 
 ```json
 {
-  "ref": "fix/recover-plugins",
+  "ref": "master",
   "inputs": {
     "suite": "plugins",
     "repository_A": "FIWARE-TMForum/business-ecosystem-logic-proxy",
-    "branch_A": "feat/plugin-recover",
+    "branch_A": "master",
     "repository_B": "FIWARE-TMForum/business-ecosystem-charging-backend",
-    "branch_B": "fix/recover-plugins",
+    "branch_B": "master",
     "repository_frontend": "Ficodes/BAE-Frontend",
-    "branch_frontend": "feat/plugin-recover",
+    "branch_frontend": "main",
     "tm_version": "1.15.1",
     "pull_request_url": "https://github.com/FIWARE-TMForum/business-ecosystem-charging-backend/pull/123",
     "from": "charging"
@@ -233,51 +233,6 @@ and [dispatch event behavior](https://docs.github.com/en/actions/reference/workf
 
 ## Independent plugin suite
 
-### Run from committed local feature repositories
-
-Use the isolated local stack when the repositories already exist on this machine:
-
-```bash
-python3 scripts/plugin-stack.py prepare \
-  --frontend /path/to/BAE-Frontend \
-  --proxy /path/to/business-ecosystem-logic-proxy \
-  --charging /path/to/business-ecosystem-charging-backend
-python3 scripts/plugin-stack.py up
-python3 scripts/plugin-stack.py run
-python3 scripts/plugin-stack.py run --suite core
-python3 scripts/plugin-stack.py run --suite all
-```
-
-Preparation uses `git archive HEAD` for each repository. **Uncommitted changes
-and untracked files are excluded**, including charging work in progress. The
-original working copies and branches remain untouched. Source paths, branches,
-exact commit SHAs and ports are recorded in
-`.local/plugin-stack/provenance.json`. Test configuration overlays are applied
-only to the copied frontend environment files. Its development server forwards
-`/api` to the isolated proxy, keeping browser requests on one origin without
-patching the backend's committed CORS/login implementation.
-
-This stack has its own Docker network, named volumes, identity application and
-test organizations. It uses frontend port 4300, proxy 8104, charging 8106, IDM
-3100, billing mock 4301, TMForum 8733 and Scorpio 11026, preserving an existing development
-stack on the usual ports. The frontend is compiled from its committed snapshot;
-matching installed dependencies can be copied from the source checkout.
-
-Run only administration, or stop the isolated instance while retaining its data:
-
-```bash
-python3 scripts/plugin-stack.py run -- --spec cypress/e2e/plugins/administration.cy.ts
-CYPRESS_PLUGIN_SCENARIO=files python3 scripts/plugin-stack.py run -- --spec cypress/e2e/plugins/journey.cy.ts
-python3 scripts/plugin-stack.py down
-```
-
-The helper requires Python 3.12+, Docker Compose, Node/npm and the existing local
-hostname mapping `127.0.0.1 idm.docker`. Deployment and frontend logs can be saved
-under `.local/plugin-stack/`; that directory is ignored by Git. The default
-TMForum image is 1.15.1 (`prepare --tm-version` selects another version).
-The plugin suite uses the Stripe mock for purchases and recurring payments.
-Existing helper deployments must also configure charging to use Stripe.
-
 ### Run against an existing test stack
 
 Run against a deployed test stack whose frontend, proxy and charging backend all
@@ -345,16 +300,17 @@ establishing or restoring the login session; subsequent view changes use the UI.
   mandatory fields and explicit boolean `false`, backend validation of tampered
   payloads, pre-hook rejection followed by correction, tolerated post-hook
   failure, blocked activation, manual/payment-automatic procurement, and
-  termination with cleanup failure and recovery.
+  termination, including a rejected termination notification that must not
+  block the termination.
 - Assertions inspect real callback arguments and inventory state. File journeys
   click Download as the purchaser in both service and resource inventory and
   verify that the downloaded file matches the uploaded contents. No callback or
   catalog response is stubbed. Bundles and unwired lifecycle hooks are excluded.
 
 The tests use the frontend's account-menu, dynamic plugin-field, managed-file,
-save/discard, confirmation-dialog and inventory entity-ID hooks. In frontend
-commit `8c90f4c3`, these controls still need dedicated hooks; the tests currently
-use their visible text or scoped HTML structure. Paths below are relative to
+save/discard, confirmation-dialog and inventory entity-ID hooks. The controls
+below still need dedicated hooks; the tests currently use their visible text or
+scoped HTML structure. Paths below are relative to
 `BAE-Frontend/src/app/`:
 
 | Proposed `data-cy` | Control | Frontend template |
@@ -394,8 +350,9 @@ Callbacks record positional and keyword arguments, including the renewal
 `customer_bill_id`, and append JSON records under
 `/tmp/bae-e2e-plugins-<run-id>.jsonl` inside charging, protected by file locks across workers. A separate run-scoped failure
 file enables deliberate hook rejection and is reset after every journey. This
-requires one charging container with a shared local filesystem. Recovery uses
-the existing `retry_pending_terminations` command and verifies pending-task state.
+requires one charging container with a shared local filesystem. Termination
+hooks are notifications: the notification-failure journey rejects one and
+verifies that the product is still terminated and no pending termination remains.
 
 Administration removes its unused packages. Journeys retire their own catalog
 entities after each case so later scenarios do not depend on growing selector
@@ -407,7 +364,7 @@ repeat runs, but do not replace stack isolation.
 
 The recurring payment recovery test is part of the `plugins` suite, which uses
 the Stripe mock for all purchases and is included in CI `all`. Deploy it with
-the normal committed-source deployment script:
+the deployment script:
 
 ```bash
 E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branch> <charging_repo> <frontend_branch> <frontend_repo> <tm_version>
@@ -415,7 +372,7 @@ E2E_SUITE=plugins ./testing-local.sh <proxy_branch> <proxy_repo> <charging_branc
 
 For an existing isolated stack configured with `BAE_CB_PAYMENT_METHOD=stripe`,
 `BAE_CB_BILLING_ENGINE=local`, `BAE_CB_BILLING_BY_HTTP_TEST_ENABLED=True`, and
-`BAE_CB_STRIPE_TEST_API_BASE` pointing to this repository's updated billing mock:
+`BAE_CB_STRIPE_TEST_API_BASE` pointing to this repository's billing mock:
 
 ```bash
 npm run test:e2e:plugins
@@ -443,3 +400,39 @@ scheduler run must leave the payment record and callback counts unchanged.
 so automatic runs cannot race the explicitly triggered schedulers. Use a fresh
 stack for the plugin suite. Teardown removes the stack, and normal charging
 startup reinstalls its cron jobs.
+
+### Pull accounting and pay-per-use billing
+
+`cypress/e2e/plugins/pay-per-use.cy.ts` runs in the existing Stripe-backed
+`plugins` suite. It creates its own provider usage specification, with
+`api_calls` and `storage_gb` metrics, and links service/resource plugins using
+`pull_accounting: true` to an automatically procured, usage-only offering.
+Checkout activates the purchase without creating an upfront customer bill.
+
+The fixture plugins return pending accounting batches through the real base
+`on_usage_refresh` handler. `accounting:queue` writes only fixture input, scoped
+by run, plugin and realizing instance; `accounting:run` executes
+`manage.py accounting_scheduler` by name, the same command the configured cron
+job calls, so the test also covers Django's command discovery.
+Each case terminates its own fixture purchase through inventory termination and
+retires its catalog records, including the usage specification, to keep later
+scheduler runs independent. The test checks callback context and the usage
+documents created by charging, including the purchased product and provider
+specification references. Empty subsequent pulls must create no duplicate usage.
+
+Billing is triggered with explicit calendar-month dates. Pending final records
+must be pulled by billing itself and included in the first bill: 30 calls at
+EUR 0.20 plus 6 GB at EUR 0.50 produce EUR 9.00 before tax and EUR 10.89 with
+21% VAT. Records exactly at the period end belong to the next bill, which totals
+EUR 3.40 before tax and EUR 4.11 with VAT. Applied rates, bill totals, usage states,
+and repeated scheduler execution are checked through the APIs. No real monthly
+waits are required.
+
+A second independent purchase verifies that a plugin collection failure creates
+no bill or applied rates, then bills the retained batch after the failure clears.
+The fixture's single-consumption queue models a provider's pending accounting;
+this does not establish deduplication of arbitrary repeated provider records.
+
+```bash
+npm run test:e2e:plugins -- --spec cypress/e2e/plugins/pay-per-use.cy.ts
+```

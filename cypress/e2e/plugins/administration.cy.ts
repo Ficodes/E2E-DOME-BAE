@@ -1,6 +1,7 @@
 import { PROXY_URL } from '../../support/endpoints'
 import { api, assetTypes, buildPlugin, prefix, TestPlugin, usePersonalSession } from '../../support/plugins'
 import { openAccountPage } from '../../support/navigation'
+import { completeOrganizationProfiles } from '../../support/organization'
 
 describe('Plugin administration E2E', () => {
   it('rejects unauthenticated package installation and removal', () => {
@@ -14,6 +15,7 @@ describe('Plugin administration E2E', () => {
   for (const domain of ['service', 'resource'] as const) {
     it(`installs, upgrades and removes an unused ${domain} plugin`, () => {
       cy.loginAsAdmin()
+      completeOrganizationProfiles()
       usePersonalSession()
       let installed: TestPlugin
       cy.intercept('POST', `**${assetTypes}/installJob`).as('installPlugin')

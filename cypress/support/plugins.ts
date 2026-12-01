@@ -8,6 +8,7 @@ import { confirmOrderAction, waitForOrderList } from './global-state-flows'
 import { openAccountPage, openSearch } from './navigation'
 import { openInventory, openProductInventory } from './inventory'
 import { api } from './api'
+import { ORGANIZATION_COUNTRY } from './organization'
 export { api } from './api'
 
 export type Domain = 'service' | 'resource'
@@ -264,14 +265,9 @@ export function publishProduct(name: string, service: string, resource: string, 
   updateOffering({ name: `${name} offering`, status: 'launched' })
 }
 
+// Organization profiles must already be complete (completeOrganizationProfiles).
 export function checkout(name: string, procurement = 'automatic', subscription = false, activationFailure = false, usagePreview = false) {
-  openAccountPage('profile')
-  cy.getBySel('orgCountry').select('ES')
-  cy.getBySel('orgUpdate').click()
   cy.changeSessionTo('BUYER ORG')
-  openAccountPage('profile')
-  cy.getBySel('orgCountry').select('ES')
-  cy.getBySel('orgUpdate').click()
   api('POST', '/shoppingCart/empty/', {})
   // Billing-address editing is covered by core tests. Ensure a real prerequisite
   // without depending on another spec or accumulating addresses across retries.
@@ -285,7 +281,7 @@ export function checkout(name: string, procurement = 'automatic', subscription =
       contact: [{ contactMedium: [
         { mediumType: 'Email', preferred: true, characteristic: { contactType: 'Email', emailAddress: 'buyer@test.com' } },
         { mediumType: 'PostalAddress', preferred: true, characteristic: { contactType: 'PostalAddress',
-          city: 'Madrid', country: 'ES', postCode: '28000', stateOrProvince: 'Madrid', street1: 'Gran Via 10' } },
+          city: 'Madrid', country: ORGANIZATION_COUNTRY, postCode: '28000', stateOrProvince: 'Madrid', street1: 'Gran Via 10' } },
         { mediumType: 'TelephoneNumber', preferred: true, characteristic: { contactType: 'Mobile', phoneNumber: '+34600123456' } }
       ] }]
       }).then(({ status, body }) => {

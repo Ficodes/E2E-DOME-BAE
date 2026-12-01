@@ -6,6 +6,7 @@ import {
 import { createUsageSpec } from '../../support/form-helpers'
 import { assertInventoryProductStatus, openInventoryProduct, openProductInventory } from '../../support/inventory'
 import { CHARGING_URL, TMF_URL } from '../../support/endpoints'
+import { completeOrganizationProfiles, withVat } from '../../support/organization'
 
 interface AccountingRecord { date: string; unit: string; value: string }
 const usageApi = `${TMF_URL}/tmf-api/usageManagement/v4`
@@ -157,7 +158,7 @@ describe('Plugin pay-per-use accounting and billing', () => {
         expect(rate.type).to.eq('usage')
         expect(Date.parse(rate.periodCoverage.endDateTime)).to.eq(Date.parse(end))
         const amount = quantities[plugin.type] * prices[plugin.type]
-        const withTax = Math.round(amount * 1.21 * 100) / 100
+        const withTax = withVat(amount)
         expect(Number(rate.taxExcludedAmount.value)).to.be.closeTo(amount, 0.000001)
         expect(Number(rate.taxIncludedAmount.value)).to.eq(withTax)
         expect(rate.taxIncludedAmount.unit).to.eq('EUR')
@@ -186,6 +187,7 @@ describe('Plugin pay-per-use accounting and billing', () => {
     cy.task<typeof settings>('payments:prepare').then(value => { settings = value })
     cy.clearBilling()
     cy.loginAsAdmin()
+    completeOrganizationProfiles()
     usePersonalSession()
     api('GET', assetTypes).its('status').should('eq', 200)
     cy.changeSessionTo('SELLER ORG')

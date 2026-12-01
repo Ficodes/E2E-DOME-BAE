@@ -1,6 +1,7 @@
 import { HAPPY_JOURNEY } from '../support/happy-journey-constants'
 import { assertInventoryProductStatus, getInventoryProduct, openInventory, openInventoryProduct, openProductInventory } from '../support/inventory'
 import { openAccountPage, openSearch } from '../support/navigation'
+import { completeOrganizationProfiles } from '../support/organization'
 import {
   addToCartAndWait,
   createCatalog,
@@ -28,6 +29,9 @@ describe('Happy Journey E2E', {
   beforeEach(() => {
     cy.clearBilling()
     cy.loginAsAdmin()
+    // On a fresh stack this completes the starting organization (SELLER) through
+    // the incomplete-organization notice and BUYER through its profile page.
+    completeOrganizationProfiles()
     cy.changeSessionTo('SELLER ORG')
     cy.on('uncaught:exception', (err) => {
       // Log all errors to help debug
@@ -167,20 +171,10 @@ describe('Happy Journey E2E', {
     cy.getBySel('offers').should('be.visible')
     cy.getBySel('offers').contains(offeringName).parents('[data-cy="offerRow"]').should('contain.text', 'Published')
 
-    // ============================================
-    // Step 7: Set SELLER's country and Change session to BUYER ORG
-    // ============================================
-    openAccountPage('profile')
-    cy.getBySel('orgCountry').select('ES')
-    cy.getBySel('orgUpdate').click()
-
     cy.changeSessionTo('BUYER ORG')
-    openAccountPage('profile')
-    cy.getBySel('orgCountry').select('ES')
-    cy.getBySel('orgUpdate').click()
 
     // ============================================
-    // Step 8: Add offer to cart
+    // Step 7: Add offer to cart
     // ============================================
     cy.intercept('GET', '**/shoppingCart/item/').as('cartItem')
     openSearch()
@@ -208,7 +202,7 @@ describe('Happy Journey E2E', {
     cy.getBySel('cartPurchase').click()
 
     // ============================================
-    // Step 9: create billing address
+    // Step 8: create billing address
     // ============================================
 
     createCheckoutBilling({
@@ -235,7 +229,7 @@ describe('Happy Journey E2E', {
     cy.wait('@getBilling')
 
     // ============================================
-    // Step 10: Verify Customer Bill was created
+    // Step 9: Verify Customer Bill was created
     // ============================================
 
     cy.getBySel('ordersTable').should('be.visible')
@@ -248,7 +242,7 @@ describe('Happy Journey E2E', {
     cy.getBySel('invoiceDetail').contains('INITIAL PAYMENT')
 
     // ============================================
-    // Step 11: Verify Product Inventory
+    // Step 10: Verify Product Inventory
     // ============================================
 
     openProductInventory('active')
@@ -260,14 +254,14 @@ describe('Happy Journey E2E', {
     openInventoryProduct(offeringName)
 
     // ============================================
-    // Step 12: Verify service Inventory
+    // Step 11: Verify service Inventory
     // ============================================
     openInventory('services', 'reserved')
     clickLoadMoreUntilGone(30, '[data-cy="inventoryRow"]')
     cy.contains('[data-cy="inventoryRow"]', HAPPY_JOURNEY.serviceSpec.name).should('be.visible')
 
     // ============================================
-    // Step 13: Verify resources Inventory
+    // Step 12: Verify resources Inventory
     // ============================================
     openInventory('resources', 'reserved')
     clickLoadMoreUntilGone(30, '[data-cy="inventoryRow"]')

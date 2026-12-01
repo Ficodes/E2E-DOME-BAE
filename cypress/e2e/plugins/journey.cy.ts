@@ -2,6 +2,7 @@ import {
   api, assetTypes, assertInventory, assertNoHook, CatalogRecord, checkout, createPluginSpec, editPluginSpec,
   completeManualOrder, installFixture, launchSpec, publishProduct, retireCatalogRecords, terminatePurchase, TestPlugin, trackCatalogRecords, usePersonalSession, verifyBackendValidation, openActiveProducts, waitForHook
 } from '../../support/plugins'
+import { completeOrganizationProfiles } from '../../support/organization'
 
 // Each case owns its specs, product, offering and purchase. No core-test seed
 // data, administration-test state, or cross-spec execution order is required.
@@ -41,6 +42,7 @@ describe('Plugin specification to purchase E2E', () => {
       let name: string
       cy.clearBilling()
       cy.loginAsAdmin()
+      completeOrganizationProfiles()
       usePersonalSession()
       // Establish the administrator's own backend identity before acting for an
       // organization. Charging initializes staff status in the personal context.

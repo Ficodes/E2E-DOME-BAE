@@ -1,4 +1,5 @@
 import { openSearch } from '../support/navigation'
+import { completeOrganizationProfiles, VAT_RATE, withVat } from '../support/organization'
 import { BILLING_SERVER_URL, CHARGING_URL, SCORPIO_URL, TMF_URL } from '../support/endpoints'
 import { HAPPY_JOURNEY } from '../support/happy-journey-constants'
 import { assertInventoryProductStatus, openInventoryProduct, openProductInventory } from '../support/inventory'
@@ -114,6 +115,7 @@ describeBilling('Billing Scheduler Period Coverage', {
   beforeEach(() => {
     cy.clearBilling()
     cy.loginAsAdmin()
+    completeOrganizationProfiles()
     cy.changeSessionTo('SELLER ORG')
     cy.on('uncaught:exception', (err) => {
       console.error('Uncaught exception:', err.message)
@@ -127,6 +129,8 @@ describeBilling('Billing Scheduler Period Coverage', {
     const catalogName = HAPPY_JOURNEY.catalog.name
     const productSpecName = HAPPY_JOURNEY.productSpec.name
     const offeringName = `Billing Scheduler Test ${Date.now()}`
+    // Month 2 bill: monthly 10 + weekly 5 + usage 15 EUR, each taxed separately.
+    const month2Total = Math.round((withVat(10) + withVat(5) + withVat(15)) * 100) / 100
 
     cy.intercept('POST', '**/ordering/productOrder').as('createOrder')
     cy.intercept('GET', '**/ordering/productOrder*').as('getOrders')
@@ -198,8 +202,8 @@ describeBilling('Billing Scheduler Period Coverage', {
 
       // 3 price components: monthly recurring + weekly recurring + usage preview
       cy.getBySel('previewPrices').should('have.length', 3)
-      cy.getBySel('previewPrices').filter(':contains("month")').should('contain.text', '12.1').and('contain.text', 'EUR')
-      cy.getBySel('previewPrices').filter(':contains("week")').should('contain.text', '6.05').and('contain.text', 'EUR')
+      cy.getBySel('previewPrices').filter(':contains("month")').should('contain.text', String(withVat(10))).and('contain.text', 'EUR')
+      cy.getBySel('previewPrices').filter(':contains("week")').should('contain.text', String(withVat(5))).and('contain.text', 'EUR')
 
       cy.getBySel('acceptTermsCheckbox').click()
       addToCartAndWait()
@@ -271,8 +275,9 @@ describeBilling('Billing Scheduler Period Coverage', {
 
           // ============================================
           // Submit both usage records upfront so the scheduler can separate them by period
-          // M1: 10 mins within month 1 → 10.00 EUR duty-free / 12.10 EUR tax-included (21% VAT)
-          // M2: 15 mins within month 2 → 15.00 EUR duty-free / 18.15 EUR tax-included (21% VAT)
+          // M1: 10 mins within month 1 → 10.00 EUR duty-free (12.10 EUR with ES 21% VAT)
+          // M2: 15 mins within month 2 → 15.00 EUR duty-free (18.15 EUR with ES 21% VAT)
+          // VAT comes from EUVAT-server/vat-rates.json (VAT_RATE).
           // ============================================
           const usageDateM1 = new Date(startTime.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString()
           cy.request({
@@ -375,15 +380,15 @@ describeBilling('Billing Scheduler Period Coverage', {
               'Usage ACBR end = startDate + 1 month'
             ).to.equal(monthlyEnd.getTime())
 
-            // Usage price: 10 units × 1.00 EUR/min = 10.00 EUR duty-free, 12.10 EUR tax-included (21% VAT)
+            // Usage price: 10 units × 1.00 EUR/min = 10.00 EUR duty-free
             expect(
               parseFloat(String(usageAcbr.taxExcludedAmount.value)),
               'Usage M1 duty-free = 10.00 EUR'
             ).to.be.closeTo(10, 0.01)
             expect(
               parseFloat(String(usageAcbr.taxIncludedAmount.value)),
-              'Usage M1 tax-included = 12.10 EUR'
-            ).to.be.closeTo(12.1, 0.01)
+              `Usage M1 tax-included = 10.00 EUR + ${VAT_RATE}% VAT`
+            ).to.be.closeTo(withVat(10), 0.01)
 
             // ============================================
             // Payment scheduler: charge succeeds on the first attempt
@@ -498,7 +503,7 @@ describeBilling('Billing Scheduler Period Coverage', {
           }).then(({ body }) => {
             const month2Bill = body.find((bill: any) =>
               bill.state === 'new' &&
-              Math.abs(Number(bill.taxIncludedAmount?.value) - 36.3) < 0.001
+              Math.abs(Number(bill.taxIncludedAmount?.value) - month2Total) < 0.001
             )
             expect(month2Bill, 'Month 2 CustomerBill should exist').to.exist
             month2BillId = month2Bill.id
@@ -514,7 +519,7 @@ describeBilling('Billing Scheduler Period Coverage', {
             }
           })
           cy.getBySel('invoiceRow')
-            .filter(':contains("36.3EUR")')
+            .filter(`:contains("${month2Total}EUR")`)
             .filter(':contains("new")')
             .last()
             .within(() => {
@@ -571,15 +576,15 @@ describeBilling('Billing Scheduler Period Coverage', {
               'Usage M2 end = month 2 end'
             ).to.equal(month2End.getTime())
 
-            // Usage price: 15 units × 1.00 EUR/min = 15.00 EUR duty-free, 18.15 EUR tax-included (21% VAT)
+            // Usage price: 15 units × 1.00 EUR/min = 15.00 EUR duty-free
             expect(
               parseFloat(String(usageM2Acbr.taxExcludedAmount.value)),
               'Usage M2 duty-free = 15.00 EUR'
             ).to.be.closeTo(15, 0.01)
             expect(
               parseFloat(String(usageM2Acbr.taxIncludedAmount.value)),
-              'Usage M2 tax-included = 18.15 EUR'
-            ).to.be.closeTo(18.15, 0.01)
+              `Usage M2 tax-included = 15.00 EUR + ${VAT_RATE}% VAT`
+            ).to.be.closeTo(withVat(15), 0.01)
 
             // ============================================
             // Payment scheduler: charge succeeds on the first attempt

@@ -5,6 +5,7 @@ import {
 } from '../../support/plugins'
 import { BILLING_SERVER_URL, CHARGING_URL, TMF_URL } from '../../support/endpoints'
 import { assertInventoryProductStatus, openInventoryProduct, openProductInventory } from '../../support/inventory'
+import { completeOrganizationProfiles } from '../../support/organization'
 
 interface PaymentRecord {
   customerBillId: string; paymentType: string; paymentReference: string
@@ -128,6 +129,7 @@ describe('Plugin recurring payment recovery', () => {
     })
     cy.clearBilling()
     cy.loginAsAdmin()
+    completeOrganizationProfiles()
     usePersonalSession()
     api('GET', assetTypes).its('status').should('eq', 200)
     cy.changeSessionTo('SELLER ORG')

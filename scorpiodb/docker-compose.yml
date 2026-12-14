@@ -14,7 +14,7 @@ services:
       POSTGRES_DB: ngb
 
   scorpio:
-    image: scorpiobroker/all-in-one-runner:java-6.0.1
+    image: scorpiobroker/all-in-one-runner:java-6.0.2
     platform: linux/amd64
     networks:
       - main

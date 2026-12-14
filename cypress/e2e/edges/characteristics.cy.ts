@@ -139,7 +139,7 @@ describe('Product characteristics E2E', () => {
         cy.getBySel('offerActions').find('button').first().click()
         cy.getBySel('offerEdit').click()
       })
-      cy.contains('span', 'Price plans').click()
+      cy.getBySel('offerStep-price').click()
       cy.contains('td', planName).parents('tr').find('button').first().click()
       cy.getBySel('editPricePlan').click()
       cy.getBySel('choosePricePlanCharacteristics').click()
@@ -210,8 +210,8 @@ describe('Product characteristics E2E', () => {
     cy.getBySel('ppSave').should('be.enabled').click()
 
     // Configuration profiles and characteristic constraints are mutually exclusive in both directions.
-    cy.getBySel('addPricePlan').first().click()
-    cy.contains('button', 'Standard plan').click()
+    cy.getBySel('addPricePlan').click()
+    cy.getBySel('standardPlanType').click()
     cy.getBySel('selectPlanTypeContinue').click()
     cy.getBySel('choosePricePlanCharacteristics').should('be.enabled')
     cy.getBySel('setConfigProfile').should('be.enabled')
@@ -236,10 +236,10 @@ describe('Product characteristics E2E', () => {
     cy.getBySel('constraintsProfileHint').should('be.visible')
     cy.getBySel('pricePlanCharacteristicsModal').should('not.exist')
     // Discard this local plan: its purpose is to exercise the editor state without changing the offer under test.
-    cy.contains('button', 'Add price plan').click()
+    cy.getBySel('ppCancel').click()
 
-    cy.getBySel('addPricePlan').first().click()
-    cy.contains('button', 'Flex plan').click()
+    cy.getBySel('addPricePlan').click()
+    cy.getBySel('flexPlanType').click()
     cy.getBySel('selectPlanTypeContinue').click()
     cy.getBySel('paidName').type(unrestrictedPlanName)
     cy.getBySel('paidDescription').find('textarea').type('All source values are available')

@@ -253,7 +253,7 @@ describe('Product characteristics E2E', () => {
     cy.getBySel('ppSave').should('be.enabled').click()
     cy.intercept('PATCH', '**/catalog/productOfferingPrice/*').as('saveConstraint')
     cy.intercept('PATCH', '**/catalog/productOffering/*').as('saveOffer')
-    cy.contains('span', 'Procurement mode').click()
+    cy.getBySel('offerStep-procurement').click()
     cy.getBySel('offerFinish').should('be.enabled').click()
     cy.getBySel('confirmPublish').should('be.visible').and('be.enabled').click()
     cy.wait('@saveOffer').its('response.statusCode').should('be.oneOf', [200, 204])

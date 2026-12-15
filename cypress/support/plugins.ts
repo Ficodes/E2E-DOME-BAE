@@ -43,8 +43,14 @@ export function retireCatalogRecords(records: CatalogRecord[]) {
     for (const path of ['/catalog/productOffering', '/catalog/productSpecification',
       '/service/serviceSpecification', '/resource/resourceSpecification', '/catalog/catalog', '/usage/usageSpecification']) {
       for (const record of records.filter(record => record.path === path)) {
-        api('PATCH', `${path}/${encodeURIComponent(record.id)}`, { lifecycleStatus: 'Retired' }, true, seller.id)
-          .its('status').should('be.oneOf', [200, 204])
+        const url = `${path}/${encodeURIComponent(record.id)}`
+        api('PATCH', url, { lifecycleStatus: 'Retired' }, false, seller.id).then(({ status }) => {
+          if (status === 200 || status === 204) return
+          // A case that failed early can leave a record Active, which cannot go straight to Retired.
+          api('PATCH', url, { lifecycleStatus: 'Launched' }, true, seller.id)
+          api('PATCH', url, { lifecycleStatus: 'Retired' }, true, seller.id)
+            .its('status').should('be.oneOf', [200, 204])
+        })
       }
     }
   })
@@ -77,18 +83,73 @@ export function installFixture(domain: Domain, requiresFile: boolean, purpose: s
   })
 }
 
-export function waitForHook(plugin: TestPlugin, hook: string, entityName: string): Cypress.Chainable<HookEvent[]> {
+// Yields every matching event once at least one exists. With `until`, keeps
+// polling until some matching event satisfies it (e.g. the final lifecycle state).
+export function waitForHook(plugin: TestPlugin, hook: string, entityName: string,
+  until?: (event: HookEvent) => boolean, description = ''): Cypress.Chainable<HookEvent[]> {
   const deadline = Date.now() + 30000
   function poll(): Cypress.Chainable<HookEvent[]> {
     return cy.task<HookEvent[]>('plugins:events', null, { log: false }).then(events => {
       const matching = events.filter(event => event.pluginId === plugin.id && event.hook === hook
         && event.args.some(arg => arg?.name === entityName))
-      if (matching.length) return cy.wrap(matching, { log: false })
-      if (Date.now() >= deadline) throw new Error(`Missing ${hook} for ${entityName} (${plugin.id})`)
+      if (matching.length && (!until || matching.some(until))) return cy.wrap(matching, { log: false })
+      if (Date.now() >= deadline) throw new Error(`Missing ${hook}${description} for ${entityName} (${plugin.id})`)
       return cy.wait(250, { log: false }).then(poll)
     })
   }
   return poll()
+}
+
+// Catalog hooks after publishProduct, under the save-per-step forms.
+// The product spec is created before any service/resource spec is attached, so
+// plugins are not notified of its creation: they see it through update hooks,
+// one per save that references their spec, the last one being the launch.
+// The offering is created at its first step (one creation, still without
+// prices) and then updated on every later save and at launch.
+export function assertCatalogHooks(plugin: TestPlugin, name: string, specification?: () => { id: string }) {
+  const launched = (index: number) => (event: HookEvent) => event.args[index]?.lifecycleStatus === 'Launched'
+  const entities = [
+    { entity: 'product_spec', entityName: `${name} product`, document: 2, creations: undefined },
+    { entity: 'product_offering', entityName: `${name} offering`, document: 3, creations: 1 }
+  ]
+  for (const { entity, entityName, document, creations } of entities) {
+    const check = (events: HookEvent[]) => {
+      // Resolved when the events arrive: the spec is saved asynchronously.
+      const expected = specification?.()
+      for (const event of events) {
+        const [, specification, product, offering] = event.args
+        expect(event.rejected, `${event.hook} rejected`).to.eq(false)
+        expect(specification.name).to.eq(`${name} ${plugin.type}`)
+        if (expected) expect(specification.id).to.eq(expected.id)
+        expect(product.name).to.eq(`${name} product`)
+        expect(product.id).to.be.a('string')
+        if (offering) {
+          expect(offering.name).to.eq(`${name} offering`)
+          // on_pre_product_offering_creation gets the request body: no id yet.
+          if (event.hook !== 'on_pre_product_offering_creation') expect(offering.id).to.be.a('string')
+        }
+      }
+    }
+    if (creations) {
+      for (const phase of ['pre', 'post']) {
+        waitForHook(plugin, `on_${phase}_${entity}_creation`, entityName).then(events => {
+          expect(events, `on_${phase}_${entity}_creation`).to.have.length(creations)
+          check(events)
+        })
+      }
+    }
+    waitForHook(plugin, `on_post_${entity}_update`, entityName, launched(document), ' (Launched)').then(post => {
+      check(post)
+      if (entity === 'product_offering') {
+        const final = post.find(launched(document))!
+        expect(final.args[3].productOfferingPrice, 'launched offering prices').to.have.length.greaterThan(0)
+      }
+      waitForHook(plugin, `on_pre_${entity}_update`, entityName).then(pre => {
+        check(pre)
+        expect(pre, `on_pre_${entity}_update count`).to.have.length(post.length)
+      })
+    })
+  }
 }
 
 export function assertNoHook(plugin: TestPlugin, hook: string, entityName: string) {
@@ -163,10 +224,10 @@ export function createPluginSpec(plugin: TestPlugin, name: string, failure?: 'pr
   } else {
     cy.getBySel(`${p}File`).should('not.exist')
   }
-  cy.getBySel(`${p}Next`).should('be.enabled').click()
+  // Saving the details step creates the spec, so a failing hook must be armed before it.
   if (failure) cy.task('plugins:fail', { pluginId: plugin.id,
     hook: `on_${failure}_${plugin.type}_spec_creation`, entityName: name })
-  cy.getBySel(`${p}Finish`).click()
+  cy.getBySel(`${p}Next`).should('be.enabled').click()
   if (failure === 'pre') {
     cy.wait('@savePluginSpec').its('response.statusCode').should('eq', 422)
     api('GET', `${specPath(plugin.type)}?name=${encodeURIComponent(name)}`).then(({ body }) => {
@@ -174,8 +235,9 @@ export function createPluginSpec(plugin: TestPlugin, name: string, failure?: 'pr
     })
     assertNoHook(plugin, `on_post_${plugin.type}_spec_creation`, name)
     cy.task('plugins:fail', null)
-    cy.getBySel(`${p}Finish`).should('be.enabled').click()
+    cy.getBySel(`${p}Next`).should('be.enabled').click()
   }
+  cy.getBySel(`${p}Finish`).should('be.enabled').click()
   cy.getBySel(`${p}SaveDraft`).should('be.visible').click()
   cy.closeFeedbackModalIfVisible()
   return cy.wait('@savePluginSpec').then(({ response }) => {
@@ -228,15 +290,21 @@ export function editPluginSpec(plugin: TestPlugin, name: string): void {
   cy.getBySel(`${p}Field-region`).select('us')
   cy.getBySel(`${p}Field-notes`).clear().type('Updated before purchase')
   if (plugin.requiresFile) cy.getBySel('managedFileName').should('contain.text', `${name}.txt`)
-  cy.getBySel(`${p}Next`).click()
-  cy.intercept('PATCH', `**${specPath(plugin.type)}/*`).as('editPluginSpec')
-  cy.getBySel(`${p}Finish`).click()
+  // Each "Save and continue" stores changed data, so the update may happen before Finish.
+  cy.getBySel(`${p}Next`).should('be.enabled').click()
+  cy.getBySel(`${p}Finish`).should('be.enabled').click()
   cy.getBySel(`${p}SaveDraft`).click()
-  cy.wait('@editPluginSpec').then(({ response }) => {
-    expect(response?.statusCode).to.be.oneOf([200, 204])
-  })
   cy.closeFeedbackModalIfVisible()
   waitForHook(plugin, `on_post_${plugin.type}_spec_update`, name)
+  api('GET', `${specPath(plugin.type)}?name=${encodeURIComponent(name)}`).then(({ body }) => {
+    expect(body, `${plugin.type} spec ${name}`).to.have.length(1)
+    return api('GET', `${specPath(plugin.type)}/${encodeURIComponent(body[0].id)}`)
+  }).then(({ body }) => {
+    const values = characteristics(body, plugin.type)
+    expect(values.region).to.eq('us')
+    expect(values.notes).to.eq('Updated before purchase')
+    expect(values[`${plugin.type} type`]).to.eq(plugin.categoryId)
+  })
 }
 
 export function launchSpec(plugin: TestPlugin, name: string) {

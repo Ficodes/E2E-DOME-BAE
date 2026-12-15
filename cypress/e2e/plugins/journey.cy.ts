@@ -1,5 +1,5 @@
 import {
-  api, assetTypes, assertInventory, assertNoHook, CatalogRecord, checkout, createPluginSpec, editPluginSpec,
+  api, assertCatalogHooks, assetTypes, assertInventory, assertNoHook, CatalogRecord, checkout, createPluginSpec, editPluginSpec,
   completeManualOrder, installFixture, launchSpec, publishProduct, retireCatalogRecords, terminatePurchase, TestPlugin, trackCatalogRecords, usePersonalSession, verifyBackendValidation, openActiveProducts, waitForHook
 } from '../../support/plugins'
 import { completeOrganizationProfiles } from '../../support/organization'
@@ -68,21 +68,7 @@ describe('Plugin specification to purchase E2E', () => {
         api('DELETE', `${assetTypes}/${service.id}`, undefined, false).its('status').should('eq', 409)
         api('GET', `${assetTypes}/${service.id}`).its('body.categoryId').should('eq', service.categoryId)
         publishProduct(name, `${name} service`, `${name} resource`, scenario.procurement, !!scenario.termination)
-        for (const plugin of [service, resource]) {
-          for (const entity of ['product_spec', 'product_offering']) {
-            const entityName = `${name} ${entity === 'product_spec' ? 'product' : 'offering'}`
-            for (const operation of ['creation', 'update']) {
-              waitForHook(plugin, `on_pre_${entity}_${operation}`, entityName)
-              waitForHook(plugin, `on_post_${entity}_${operation}`, entityName).then(events => {
-                const [, specification, product, offering] = events[0].args
-                expect(specification.name).to.eq(`${name} ${plugin.type}`)
-                expect(product.name).to.eq(`${name} product`)
-                expect(product.id).to.be.a('string')
-                if (offering) expect(offering.id).to.be.a('string')
-              })
-            }
-          }
-        }
+        for (const plugin of [service, resource]) assertCatalogHooks(plugin, name)
         if (scenario.activationFailure) {
           cy.task('plugins:fail', { pluginId: service.id, hook: 'on_service_activation', entityName: `${name} service` })
         }

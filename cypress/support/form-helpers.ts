@@ -1,5 +1,6 @@
 // Helper functions for filling forms in the application
 import { openAccountPage } from './navigation'
+import { api } from './api'
 
 export interface CatalogParams {
   name: string
@@ -70,6 +71,62 @@ export interface OfferingParams {
 export interface UpdateOfferingParams {
   name: string
   status: string
+}
+
+export interface SaveRecord {
+  method: string
+  url: string
+  statusCode: number
+  body: any
+}
+
+/**
+ * Record every POST/PATCH a form sends to one TMF resource collection.
+ *
+ * The seller forms save step by step (POST when the mandatory steps are done,
+ * then a PATCH per "Save and continue", skipped when nothing changed), so tests
+ * must not depend on which click sends which request. Register this before
+ * opening the form and read the outcome once the flow is done.
+ */
+export function recordSaves(resourcePath: string): SaveRecord[] {
+  const saves: SaveRecord[] = []
+  // Only the collection and its items: /catalog/productOffering must not match /catalog/productOfferingPrice.
+  const collection = resourcePath.split('/').pop()!
+  const url = new RegExp(`/${collection}(/[^/?]+)?(\\?.*)?$`)
+  cy.intercept({ method: /^(POST|PATCH)$/, url }, (req) => {
+    req.on('after:response', (res) => {
+      saves.push({ method: req.method, url: req.url, statusCode: res.statusCode, body: res.body })
+    })
+  })
+  return saves
+}
+
+/** Yield the resource created by the recorded form (its POST must have returned 201). */
+export function createdResource(saves: SaveRecord[], label: string): Cypress.Chainable<any> {
+  return cy.wrap(null, { log: false }).should(() => {
+    expect(saves.some(save => save.method === 'POST' && save.statusCode === 201), `${label} created`).to.eq(true)
+  }).then(() => saves.find(save => save.method === 'POST' && save.statusCode === 201)!.body)
+}
+
+const PROD_SPEC_CURRENT_STEP = 'span.text-base.font-medium.text-primary-100'
+
+/**
+ * Move the product spec form forward to the given step with "Save and continue".
+ * The stepper only reaches steps already visited, so new steps are reached one by one;
+ * the click that completes the mandatory steps creates the spec and later ones update it.
+ */
+export function advanceProdSpecTo(stepLabel: string, maxSteps = 8): void {
+  cy.get(PROD_SPEC_CURRENT_STEP).first().invoke('text').then((text) => {
+    const current = text.trim()
+    if (current === stepLabel) return
+    expect(maxSteps, `product spec step "${stepLabel}" reached`).to.be.greaterThan(0)
+    cy.getBySel('prodSpecNext').should('be.enabled').click()
+    // The step changes only after the save, if any, succeeds.
+    cy.get(PROD_SPEC_CURRENT_STEP).first().should(($step) => {
+      expect($step.text().trim()).not.to.eq(current)
+    })
+    advanceProdSpecTo(stepLabel, maxSteps - 1)
+  })
 }
 
 /** Add the selected offering and wait for the cart refresh and drawer close. */
@@ -267,7 +324,8 @@ export function createProductSpec({
   serviceSpecName = null,
   resourceSpecName = null,
   characteristics = [],
-}: ProductSpecParams): void {
+}: ProductSpecParams): Cypress.Chainable<any> {
+  const saves = recordSaves('/catalog/productSpecification')
   openAccountPage('offerings')
   cy.getBySel('prdSpecSection').click()
   cy.getBySel('createProdSpec').click()
@@ -285,7 +343,7 @@ export function createProductSpec({
   cy.getBySel('prodSpecHowItWorks').find('textarea').type(howItWorks)
 
   if (characteristics.length > 0) {
-    cy.contains('span', 'Configuration options').click({ force: true })
+    advanceProdSpecTo('Configuration options')
 
     characteristics.forEach((characteristic) => {
       cy.contains('button', 'Add configuration option').click()
@@ -317,20 +375,21 @@ export function createProductSpec({
   }
 
   if (serviceSpecName) {
-    cy.contains('span', 'Service specifications').click({ force: true })
+    advanceProdSpecTo('Service specifications')
     cy.getBySel('prodSpecServiceSearch').click()
     cy.contains('label', serviceSpecName).should('be.visible').find('[data-cy="prodSpecServiceOption"]').check()
   }
 
   if (resourceSpecName) {
-    cy.contains('span', 'Resource specifications').click({ force: true })
+    advanceProdSpecTo('Resource specifications')
     cy.getBySel('prodSpecResourceSearch').click()
     cy.contains('label', resourceSpecName).should('be.visible').find('[data-cy="prodSpecResourceOption"]').check()
   }
 
-  cy.contains('span', 'Compliance profile').click({ force: true })
+  advanceProdSpecTo('Compliance profile')
   cy.getBySel('prodSpecFinish').should('be.enabled').click()
-  cy.getBySel('prodSpecSaveDraft').should('be.enabled').click()
+  // Keep the spec Active; tests launch it from the list with updateProductSpecStatus.
+  cy.getBySel('prodSpecLater').should('be.enabled').click()
 
   // Close feedback modal if it appears
   cy.closeFeedbackModalIfVisible()
@@ -338,6 +397,7 @@ export function createProductSpec({
   // Verify product spec appears in table
   cy.getBySel('prodSpecTable').should('be.visible')
   cy.getBySel('prodSpecTable').contains(name).should('be.visible')
+  return createdResource(saves, `Product specification ${name}`)
 }
 
 /**
@@ -499,10 +559,11 @@ export function createOffering({
   // Step 5: Procurement info
   selectProcurementMode(procurement)
 
-  // Finish
+  // Finish: save the offering as a draft (Active); tests publish it from the list with updateOffering.
+  // "Publish" in the preview would launch it directly and the list would no longer show it in Draft.
   waitForInitialPaginatedList(['**/catalog/productOffering?*', '**/catalog/productOfferingPrice/**'], () => {
     cy.getBySel('offerFinish').should('be.enabled').click()
-    cy.getBySel('confirmPublish').should('be.visible').and('be.enabled').click()
+    cy.getBySel('previewSaveDraft').should('be.visible').and('be.enabled').click()
   })
 
   // Close feedback modal if it appears
@@ -934,7 +995,7 @@ export function createDspProductSpec({ name, version = '0.1', brand, productNumb
   cy.getBySel('prodSpecHowItWorks').find('textarea').type(`DSP product specification ${version}`)
 
   // Dataspace configuration
-  cy.contains('span', 'Dataspace configuration').click({ force: true })
+  advanceProdSpecTo('Dataspace configuration')
   cy.get('input[placeholder="Endpoint name"]').should('be.visible').type(dspConfig.endpoint.name)
   cy.get('input[placeholder="https://example.com/endpoint"]').type(dspConfig.endpoint.url)
   cy.get('input[placeholder="Describe this endpoint"]').type(dspConfig.endpoint.description)
@@ -949,9 +1010,9 @@ export function createDspProductSpec({ name, version = '0.1', brand, productNumb
   cy.contains('label', 'Policy config').parent().find('textarea')
     .type(dspConfig.policyConfig, { parseSpecialCharSequences: false })
 
-  cy.contains('span', 'Compliance profile').click({ force: true })
+  advanceProdSpecTo('Compliance profile')
   cy.getBySel('prodSpecFinish').should('be.enabled').click()
-  cy.getBySel('prodSpecSaveDraft').should('be.enabled').click()
+  cy.getBySel('prodSpecLater').should('be.enabled').click()
   cy.closeFeedbackModalIfVisible()
 
   cy.getBySel('prodSpecTable').should('be.visible')
@@ -985,11 +1046,12 @@ export function createDspOffering({
   contractDefinition
 }: DspOfferingParams): void {
   cy.intercept('GET', '**/paymentInfo').as('getPaymentInfo')
+  const saves = recordSaves('/catalog/productOffering')
   openAccountPage('offerings')
   cy.getBySel('offerSection').click()
   cy.getBySel('newOffering').click()
 
-  // Step 1: General information
+  // Step 1: General information (saving this step creates the offering)
   cy.getBySel('offerName').should('be.visible').type(name)
   cy.get('#prodSpecSelect').should('be.visible').select(productSpecName)
   cy.getBySel('offerCatalogSelect').should('be.visible').select(catalogName)
@@ -1042,26 +1104,31 @@ export function createDspOffering({
   // Step 6: Procurement
   selectProcurementMode(procurement)
 
-  // Step 7: Summary
-  cy.intercept('POST', '**/productOffering').as('saveDspOffering')
+  // Step 7: Preview; save as a draft (Active), the test publishes it from the list with updateOffering
   waitForInitialPaginatedList('**/catalog/productOffering?*', () => {
     cy.getBySel('offerFinish').should('be.enabled').click()
-    cy.getBySel('confirmPublish').should('be.visible').and('be.enabled').click()
-    cy.wait('@saveDspOffering').then(({ response }) => {
-      expect(response?.statusCode, JSON.stringify(response?.body)).to.eq(201)
-    })
+    cy.getBySel('previewSaveDraft').should('be.visible').and('be.enabled').click()
   })
 
   cy.closeFeedbackModalIfVisible()
   cy.getBySel('offers').should('be.visible')
   clickLoadMoreUntilGone(10, '[data-cy="offerRow"]')
   cy.getBySel('offers').contains(name).should('be.visible')
+
+  // Check what was stored, whichever steps sent it.
+  createdResource(saves, `Offering ${name}`).then((offering) => {
+    api('GET', `/catalog/productOffering/${encodeURIComponent(offering.id)}`).its('body').then((stored) => {
+      expect(stored.name).to.eq(name)
+      expect(stored.lifecycleStatus).to.eq('Active')
+    })
+  })
 }
 
 /**
  * Create a new usage specification
  */
-export function createUsageSpec({ name, description, metrics = [] }: UsageSpecParams): void {
+export function createUsageSpec({ name, description, metrics = [] }: UsageSpecParams): Cypress.Chainable<any> {
+  const saves = recordSaves('/usage/usageSpecification')
   openAccountPage('offerings')
   cy.getBySel('usageSpecSection').click()
   cy.getBySel('createUsageSpec').click()
@@ -1086,11 +1153,11 @@ export function createUsageSpec({ name, description, metrics = [] }: UsageSpecPa
     })
   }
 
-  // Go to next step (Summary)
-  cy.getBySel('usageSpecNext').click()
-
-  // Step 3: Create usage spec
+  // Metrics is the last step: save the spec and keep it Active
+  // (tests launch it from the list or through the API).
   cy.getBySel('btnCreateUsageSpec').should('be.enabled').click()
+  cy.getBySel('usageSpecSavedModal').should('be.visible')
+  cy.getBySel('usageSpecLater').should('be.enabled').click()
 
   // Close feedback modal if it appears
   cy.closeFeedbackModalIfVisible()
@@ -1098,4 +1165,5 @@ export function createUsageSpec({ name, description, metrics = [] }: UsageSpecPa
   // Verify usage spec appears in table
   cy.getBySel('usageSpecTable').should('be.visible')
   cy.getBySel('usageSpecTable').contains(name).should('be.visible')
+  return createdResource(saves, `Usage specification ${name}`)
 }

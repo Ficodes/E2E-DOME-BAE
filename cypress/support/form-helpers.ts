@@ -61,7 +61,7 @@ export interface OfferingParams {
   productSpecName: string
   catalogName: string
   detailedDescription: string
-  mode: string
+  mode: 'paid' | 'quoted'
   pricePlan?: PricePlan
   priceComponent?: PriceComponent
   priceComponents?: PriceComponent[]
@@ -146,6 +146,15 @@ export function selectProcurementMode(procurement: string): void {
   cy.getBySel('procurement').click()
   cy.getBySel(`procurement-${procurement}`).should('be.visible').click()
   cy.getBySel('procurement').should('not.have.attr', 'aria-expanded', 'true')
+}
+
+function selectOfferingProductSpec(name: string): void {
+  cy.get('#prodSpecSelect').then($select => {
+    const trigger = $select.closest('details').children('summary')
+    if (trigger.length) cy.wrap(trigger).click()
+    cy.wrap($select).should('be.visible').select(name)
+    if (trigger.length) cy.wrap(trigger).trigger('keydown', { key: 'Escape' })
+  })
 }
 
 function selectFirstAvailableOption(selector: string): void {
@@ -424,6 +433,13 @@ export function updateProductSpecStatus({ name, status }: UpdateProductSpecStatu
   cy.getBySel('prodSpecTable').contains(name).parents('[data-cy="prodSpecRow"]').should('contain.text', 'Validated')
 }
 
+function addQuotedOfferPlan(): void {
+  cy.getBySel('offerKind-tailored').click()
+  cy.getBySel('addPricePlan').click()
+  cy.getBySel('ppName').type('Custom quote')
+  cy.getBySel('ppSave').should('be.enabled').click()
+}
+
 /**
  * Create a new offering
  */
@@ -447,7 +463,7 @@ export function createOffering({
 
   // Step 1: General information
   cy.getBySel('offerName').should('be.visible').type(name)
-  cy.get('#prodSpecSelect').should('be.visible').select(productSpecName)
+  selectOfferingProductSpec(productSpecName)
   cy.getBySel('offerCatalogSelect').should('be.visible').select(catalogName)
   cy.get('body').then(($body) => {
     if ($body.find('#generalInfoCategoryFilter').length > 0) {
@@ -465,11 +481,12 @@ export function createOffering({
   cy.getBySel('tcText').find('textarea').type(detailedDescription)
   cy.getBySel('offerNext').click()
 
-  // Step 4: Price plans
-  if (mode === 'paid' && pricePlan) {
-    cy.contains('button', 'Online paid price').click()
-    cy.getBySel('addPricePlan').first().click()
-    cy.contains('button', 'Flex plan').click()
+  // Step 4: Kind of offer
+  if (mode === 'paid') {
+    if (!pricePlan) throw new Error('An online offer needs a price plan')
+    cy.getBySel('offerKind-online').click()
+    cy.getBySel('addPricePlan').click()
+    cy.getBySel('flexPlanType').click()
     cy.getBySel('selectPlanTypeContinue').should('be.enabled').click()
     cy.getBySel('paidName').type(pricePlan.name)
     cy.getBySel('paidDescription').find('textarea').type(pricePlan.description || 'E2E price plan')
@@ -521,7 +538,15 @@ export function createOffering({
         cy.getBySel(`pcRecurringPeriod-${pc.recurringPeriod}`).check()
       } else if (pc.usageInput) {
         cy.getBySel('pcUsageSpec').select(pc.usageInput[0])
-        cy.getBySel('pcMetric').select(pc.usageInput[1])
+        const metric = pc.usageInput[1]
+        cy.getBySel('pcMetric').then($picker => {
+          if ($picker.is('select')) {
+            cy.wrap($picker).select(metric)
+          } else {
+            cy.wrap($picker).click()
+            cy.getBySel('pcMetricOption').filter((_, option) => (option as HTMLInputElement).value === metric).click()
+          }
+        })
       }
 
       if (pc.tier) {
@@ -552,7 +577,7 @@ export function createOffering({
 
     cy.getBySel('ppSave').should('be.enabled').click()
   } else {
-    cy.contains('button', 'Free').click()
+    addQuotedOfferPlan()
   }
   cy.getBySel('offerNext').click()
 
@@ -1053,7 +1078,7 @@ export function createDspOffering({
 
   // Step 1: General information (saving this step creates the offering)
   cy.getBySel('offerName').should('be.visible').type(name)
-  cy.get('#prodSpecSelect').should('be.visible').select(productSpecName)
+  selectOfferingProductSpec(productSpecName)
   cy.getBySel('offerCatalogSelect').should('be.visible').select(catalogName)
   cy.get('body').then(($body) => {
     if ($body.find('#generalInfoCategoryFilter').length > 0) {
@@ -1077,11 +1102,11 @@ export function createDspOffering({
   cy.getBySel('dspContractPolicy').should('be.visible').type(contractDefinition.contractPolicy, { parseSpecialCharSequences: false })
   cy.getBySel('offerNext').click()
 
-  // Step 5: Price plans
+  // Step 5: Kind of offer
   if (pricePlan) {
-    cy.contains('button', 'Online paid price').click()
-    cy.getBySel('addPricePlan').first().click()
-    cy.contains('button', 'Flex plan').click()
+    cy.getBySel('offerKind-online').click()
+    cy.getBySel('addPricePlan').click()
+    cy.getBySel('flexPlanType').click()
     cy.getBySel('selectPlanTypeContinue').should('be.enabled').click()
     cy.getBySel('paidName').type(pricePlan.name)
     cy.getBySel('paidDescription').find('textarea').type(pricePlan.description || 'DSP price plan')
@@ -1097,7 +1122,7 @@ export function createDspOffering({
     }
     cy.getBySel('ppSave').should('be.enabled').click()
   } else {
-    cy.contains('button', 'Free').click()
+    addQuotedOfferPlan()
   }
   cy.getBySel('offerNext').click()
 

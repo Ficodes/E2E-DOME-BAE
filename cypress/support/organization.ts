@@ -1,6 +1,5 @@
 import vatRates from '../../EUVAT-server/vat-rates.json'
 import { api } from './api'
-import { openAccountPage } from './navigation'
 
 /**
  * Country of both test organizations. Charging applies VAT only when the buyer
@@ -33,21 +32,10 @@ function organizationProfile(name: OrganizationName): Cypress.Chainable<Organiza
   })
 }
 
-function completeThroughNotice(name: OrganizationName, profile: OrganizationProfile) {
-  // Fields that are already set are shown disabled in the notice.
-  cy.getBySel('organizationProfileNotice').should('be.visible')
-  if (!hasCountry(profile)) cy.getBySel('organizationNoticeCountry').select(ORGANIZATION_COUNTRY)
-  if (!hasEmail(profile)) cy.getBySel('organizationNoticeEmail').type(ORGANIZATION_EMAILS[name])
-  cy.getBySel('saveOrganizationProfileNotice').click()
-  cy.wait('@updateOrganization').its('response.statusCode').should('be.oneOf', [200, 204])
-  cy.getBySel('organizationProfileNotice').should('not.exist')
-}
-
 function completeThroughProfile(name: OrganizationName, profile: OrganizationProfile) {
   cy.changeSessionTo(name)
-  // Dismissing the notice keeps it closed while navigating within the app.
-  cy.getBySel('closeOrganizationProfileNotice').click()
-  openAccountPage('profile')
+  cy.getBySel('organizationNoticeProfile').should('be.visible').click()
+  cy.location('pathname').should('eq', '/profile')
   if (!hasCountry(profile)) cy.getBySel('orgCountry').select(ORGANIZATION_COUNTRY)
   if (!hasEmail(profile)) {
     cy.get('org-info #contactTitle').type('Email')
@@ -64,10 +52,8 @@ function completeThroughProfile(name: OrganizationName, profile: OrganizationPro
  * user's first organization, and while that organization is incomplete its
  * notice covers the account menu used to change sessions.
  *
- * The starting organization is completed through the notice and the other one
- * through its profile page. Complete organizations are left untouched, so specs
- * can run in any order or against a reused stack; on a fresh stack the first
- * login goes through both UI paths. The active session is left unspecified, so
+ * Each incomplete organization is updated from the profile linked in its
+ * notice. Complete profiles are left untouched. The active session is unspecified;
  * callers select the session they need afterwards.
  */
 export function completeOrganizationProfiles() {
@@ -79,7 +65,17 @@ export function completeOrganizationProfiles() {
       session.organizations?.some((item: any) => item.name === name && item.id === session.logged_as))
     if (current) {
       organizationProfile(current).then(profile => {
-        if (!hasCountry(profile) || !hasEmail(profile)) completeThroughNotice(current, profile)
+        if (!hasCountry(profile) || !hasEmail(profile)) {
+          completeThroughProfile(current, profile)
+        } else {
+          // A payment-only reminder can also cover the session switcher.
+          cy.get('app-organization-profile-notice').should('have.attr', 'aria-busy', 'false')
+          cy.get('app-organization-profile-notice').then(notice => {
+            if (notice.find('[data-cy="closeOrganizationProfileNotice"]').length) {
+              cy.getBySel('closeOrganizationProfileNotice').click()
+            }
+          })
+        }
       })
     }
     for (const name of names.filter(name => name !== current)) {

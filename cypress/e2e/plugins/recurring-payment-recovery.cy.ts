@@ -1,5 +1,5 @@
 import {
-  api, assetTypes, assertNoHook, CatalogRecord, checkout, createPluginSpec, HookEvent,
+  api, assertCatalogHooks, assetTypes, assertNoHook, CatalogRecord, checkout, createPluginSpec, HookEvent,
   installFixture, launchSpec, publishProduct, retireCatalogRecords, TestPlugin,
   trackCatalogRecords, usePersonalSession, waitForHook
 } from '../../support/plugins'
@@ -144,23 +144,7 @@ describe('Plugin recurring payment recovery', () => {
         launchSpec(plugin, `${name} ${plugin.type}`)
       }
       publishProduct(name, `${name} service`, `${name} resource`, 'automatic', true)
-      for (const plugin of [service, resource]) {
-        for (const entity of ['product_spec', 'product_offering']) {
-          for (const operation of ['creation', 'update']) {
-            for (const phase of ['pre', 'post']) {
-              const entityName = `${name} ${entity === 'product_spec' ? 'product' : 'offering'}`
-              waitForHook(plugin, `on_${phase}_${entity}_${operation}`, entityName).then(events => {
-                expect(events).to.have.length(1)
-                const [, spec, productSpec, offering] = events[0].args
-                expect(spec.id).to.eq(specifications[plugin.type].id)
-                expect(productSpec.name).to.eq(`${name} product`)
-                if (offering) expect(offering.name).to.eq(`${name} offering`)
-                expect(events[0].rejected).to.eq(false)
-              })
-            }
-          }
-        }
-      }
+      for (const plugin of [service, resource]) assertCatalogHooks(plugin, name, () => specifications[plugin.type])
       checkout(name, 'automatic', true)
       cy.get<string>('@pluginOrderId').then(id => api('GET', `/ordering/productOrder/${encodeURIComponent(id)}`))
         .then(({ body }) => { order = body; expect(order.state).to.eq('completed') })

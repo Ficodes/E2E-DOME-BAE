@@ -196,12 +196,9 @@ describe('Plugin pay-per-use accounting and billing', () => {
     installFixture('resource', false, purpose, [metrics.resource]).then(plugin => { plugins.push(plugin) })
     cy.then(() => {
       name = `${purpose} ${plugins[0].id.split('-').slice(-2).join('-')}`
-      cy.intercept('POST', '**/usageSpecification').as('createUsageSpec')
       createUsageSpec({ name: `${name} metrics`, description: 'Provider accounting metrics',
-        metrics: Object.values(metrics).map(metric => ({ name: metric, description: metric })) })
-      cy.wait('@createUsageSpec').then(({ response }) => {
-        expect(response?.statusCode).to.eq(201)
-        specification = response!.body
+        metrics: Object.values(metrics).map(metric => ({ name: metric, description: metric })) }).then(created => {
+        specification = created
         expect(specification.specCharacteristic.map((metric: any) => metric.name)).to.have.members(Object.values(metrics))
         api('PATCH', `/usage/usageSpecification/${encodeURIComponent(specification.id)}`, { lifecycleStatus: 'Launched' })
       })

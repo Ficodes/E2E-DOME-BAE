@@ -24,7 +24,12 @@ describe('Product characteristics E2E', () => {
       cy.get('body').then($body => {
         if ($body.find('[data-cy="offerSteps"]').length) {
           cy.getBySel('offerSteps').find('button').first().click()
-          cy.contains('app-offer-form button', /^\s*Cancel\s*$/).click()
+          cy.getBySel('offerCancel').click()
+          // With unsaved changes, Cancel asks whether to keep them; this check only reads the editor.
+          cy.get('body').then($dialog => {
+            const discard = $dialog.find('button').filter((_, el) => el.textContent?.trim() === 'Discard changes')
+            if (discard.length) cy.wrap(discard.first()).click()
+          })
           cy.getBySel('offerSteps').should('not.exist')
         }
       })
@@ -252,11 +257,12 @@ describe('Product characteristics E2E', () => {
     cy.getBySel('pcSave').should('be.enabled').click()
     cy.getBySel('ppSave').should('be.enabled').click()
     cy.intercept('PATCH', '**/catalog/productOfferingPrice/*').as('saveConstraint')
-    cy.intercept('PATCH', '**/catalog/productOffering/*').as('saveOffer')
     cy.getBySel('offerStep-procurement').click()
     cy.getBySel('offerFinish').should('be.enabled').click()
-    cy.getBySel('confirmPublish').should('be.visible').and('be.enabled').click()
-    cy.wait('@saveOffer').its('response.statusCode').should('be.oneOf', [200, 204])
+    // Save without publishing; the offer is published from the list below.
+    cy.getBySel('previewSaveDraft').should('be.visible').and('be.enabled').click()
+    // The editor closes once every save has finished.
+    cy.getBySel('offers').should('be.visible')
     cy.get('@saveConstraint.all').then((calls: any) => {
       const constraint = calls.find((call: any) => call.request.body.priceType === 'constraint')
       expect(constraint, 'constraint persisted through the proxy').to.exist
@@ -339,9 +345,9 @@ describe('Product characteristics E2E', () => {
     })
     cy.wait('@createSpec').then(({ request, response }) => {
       expect(response?.statusCode).to.eq(201)
-      const spec = response!.body
+      const created = response!.body
       const catalogUrl = request.url.replace(/\/productSpecification\/?$/, '')
-      const specUrl = `${catalogUrl}/productSpecification/${encodeURIComponent(spec.id)}`
+      const specUrl = `${catalogUrl}/productSpecification/${encodeURIComponent(created.id)}`
       const priceUrl = `${catalogUrl}/productOfferingPrice`
       const apiRequest = (method: string, url: string, body?: object, failOnStatusCode = true) => cy.request({
         method, url, body, failOnStatusCode: false, log: false,
@@ -352,99 +358,102 @@ describe('Product characteristics E2E', () => {
         }
         return response
       })
-      const [removed, retained] = spec.productSpecCharacteristic
-      expect(removed.id).to.be.a('string').and.not.be.empty
-      expect(retained.id).to.be.a('string').and.not.eq(removed.id)
-      const valueUse = (char: any, value: string) => ({
-        id: char.id, name: char.name,
-        productSpecCharacteristicValue: [{ value, valueType: 'string' }],
-      })
-      const postPrice = (body: any) => apiRequest('POST', priceUrl, {
-        lifecycleStatus: 'Active', isBundle: false, ...body,
-      }).then(response => {
-        expect(response.status).to.eq(201)
-        return response.body
-      })
-      postPrice({
-        name: `Component ${suffix}`, priceType: 'one time', price: { value: 5, unit: 'EUR' },
-        prodSpecCharValueUse: [valueUse(removed, 'Basic'), valueUse(retained, 'Basic')],
-      }).then(component => {
+      // The spec is created before its characteristics, which a later save adds: read the stored spec.
+      apiRequest('GET', specUrl).then(({ body: spec }) => {
+        const [removed, retained] = spec.productSpecCharacteristic
+        expect(removed.id).to.be.a('string').and.not.be.empty
+        expect(retained.id).to.be.a('string').and.not.eq(removed.id)
+        const valueUse = (char: any, value: string) => ({
+          id: char.id, name: char.name,
+          productSpecCharacteristicValue: [{ value, valueType: 'string' }],
+        })
+        const postPrice = (body: any) => apiRequest('POST', priceUrl, {
+          lifecycleStatus: 'Active', isBundle: false, ...body,
+        }).then(response => {
+          expect(response.status).to.eq(201)
+          return response.body
+        })
         postPrice({
-          name: `Constraint ${suffix}`, priceType: 'constraint',
-          prodSpecCharValueUse: [valueUse(removed, 'Premium'), valueUse(retained, 'Premium')],
-        }).then(constraint => {
+          name: `Component ${suffix}`, priceType: 'one time', price: { value: 5, unit: 'EUR' },
+          prodSpecCharValueUse: [valueUse(removed, 'Basic'), valueUse(retained, 'Basic')],
+        }).then(component => {
           postPrice({
-            name: `Plan ${suffix}`, isBundle: true,
-            bundledPopRelationship: [{ id: component.id, href: component.href }],
-            popRelationship: [{ id: constraint.id, href: constraint.href, relationshipType: 'constraint' }],
-          }).then(plan => {
-            const profileValueUses = [valueUse(retained, 'Basic')]
-            const constraintRelationship = [{
-              id: constraint.id, href: constraint.href, relationshipType: 'constraint',
-            }]
+            name: `Constraint ${suffix}`, priceType: 'constraint',
+            prodSpecCharValueUse: [valueUse(removed, 'Premium'), valueUse(retained, 'Premium')],
+          }).then(constraint => {
             postPrice({
-              name: `Profile plan ${suffix}`, isBundle: true,
+              name: `Plan ${suffix}`, isBundle: true,
               bundledPopRelationship: [{ id: component.id, href: component.href }],
-              prodSpecCharValueUse: profileValueUses,
-            }).then(profilePlan => {
-              // The proxy must reject either way of creating the forbidden combination and preserve both plans.
-              apiRequest('PATCH', `${priceUrl}/${encodeURIComponent(profilePlan.id)}`, {
-                popRelationship: constraintRelationship,
-              }, false).then(({ status }) => {
-                expect(status).to.eq(422)
-              })
-              apiRequest('GET', `${priceUrl}/${encodeURIComponent(profilePlan.id)}`).then(({ body }) => {
-                expect(body.prodSpecCharValueUse).to.deep.equal(profileValueUses)
-                expect(body.popRelationship || []).to.deep.equal([])
-              })
-              apiRequest('PATCH', `${priceUrl}/${encodeURIComponent(plan.id)}`, {
+              popRelationship: [{ id: constraint.id, href: constraint.href, relationshipType: 'constraint' }],
+            }).then(plan => {
+              const profileValueUses = [valueUse(retained, 'Basic')]
+              const constraintRelationship = [{
+                id: constraint.id, href: constraint.href, relationshipType: 'constraint',
+              }]
+              postPrice({
+                name: `Profile plan ${suffix}`, isBundle: true,
+                bundledPopRelationship: [{ id: component.id, href: component.href }],
                 prodSpecCharValueUse: profileValueUses,
-              }, false).then(({ status }) => {
-                expect(status).to.eq(422)
-              })
-              apiRequest('GET', `${priceUrl}/${encodeURIComponent(plan.id)}`).then(({ body }) => {
-                expect(body.prodSpecCharValueUse || []).to.deep.equal([])
-                expect(body.popRelationship).to.have.length(1)
-                expect(body.popRelationship[0]).to.deep.include(constraintRelationship[0])
-              })
-            })
-            apiRequest('GET', `${catalogUrl}/catalog?name=${encodeURIComponent(HAPPY_JOURNEY.catalog.name)}`).then(({ body }) => {
-              const catalog = body.find((item: any) => item.name === HAPPY_JOURNEY.catalog.name)
-              expect(catalog, 'run the happy journey first').to.exist
-              apiRequest('POST', `${catalogUrl}/catalog/${encodeURIComponent(catalog.id)}/productOffering`, {
-                name: `Removal offer ${suffix}`, description: 'Characteristic reference cleanup',
-                lifecycleStatus: 'Active', isBundle: false, version: '1.0',
-                productSpecification: { id: spec.id, href: spec.href },
-                productOfferingPrice: [{ id: plan.id, href: plan.href }],
-                productOfferingTerm: [{ name: 'License', description: 'E2E terms' }, { name: 'procurement', description: 'automatic' }],
-              }).its('status').should('eq', 201)
-              apiRequest('PATCH', specUrl, {
-                productSpecCharacteristic: [removed, { ...retained, id: removed.id }],
-              }, false).its('status').should('eq', 422)
-              apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', spec.productSpecCharacteristic)
-              apiRequest('PATCH', specUrl, { productSpecCharacteristic: [retained] })
-                .its('status').should('be.oneOf', [200, 204])
-              apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', [retained])
-              const assertPrices = () => {
-                ;[[component, 'Basic'], [constraint, 'Premium']].forEach(([price, value]) => {
-                  apiRequest('GET', `${priceUrl}/${encodeURIComponent(price.id)}`).then(({ body }) => {
-                    expect(body.prodSpecCharValueUse).to.deep.equal([valueUse(retained, value)])
-                  })
+              }).then(profilePlan => {
+                // The proxy must reject either way of creating the forbidden combination and preserve both plans.
+                apiRequest('PATCH', `${priceUrl}/${encodeURIComponent(profilePlan.id)}`, {
+                  popRelationship: constraintRelationship,
+                }, false).then(({ status }) => {
+                  expect(status).to.eq(422)
                 })
-              }
-              assertPrices()
-              // Repeating the same removal must leave the retained references intact.
-              apiRequest('PATCH', specUrl, { productSpecCharacteristic: [retained] })
-                .its('status').should('be.oneOf', [200, 204])
-              assertPrices()
-              apiRequest('PATCH', specUrl, { lifecycleStatus: 'Launched' })
-                .its('status').should('be.oneOf', [200, 204])
-              apiRequest('PATCH', specUrl, { productSpecCharacteristic: [] }, false).then(({ status, body }) => {
-                expect(status).to.eq(422)
-                expect(JSON.stringify(body)).to.include('Product specification characteristics can only be removed from active product specifications')
+                apiRequest('GET', `${priceUrl}/${encodeURIComponent(profilePlan.id)}`).then(({ body }) => {
+                  expect(body.prodSpecCharValueUse).to.deep.equal(profileValueUses)
+                  expect(body.popRelationship || []).to.deep.equal([])
+                })
+                apiRequest('PATCH', `${priceUrl}/${encodeURIComponent(plan.id)}`, {
+                  prodSpecCharValueUse: profileValueUses,
+                }, false).then(({ status }) => {
+                  expect(status).to.eq(422)
+                })
+                apiRequest('GET', `${priceUrl}/${encodeURIComponent(plan.id)}`).then(({ body }) => {
+                  expect(body.prodSpecCharValueUse || []).to.deep.equal([])
+                  expect(body.popRelationship).to.have.length(1)
+                  expect(body.popRelationship[0]).to.deep.include(constraintRelationship[0])
+                })
               })
-              apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', [retained])
-              assertPrices()
+              apiRequest('GET', `${catalogUrl}/catalog?name=${encodeURIComponent(HAPPY_JOURNEY.catalog.name)}`).then(({ body }) => {
+                const catalog = body.find((item: any) => item.name === HAPPY_JOURNEY.catalog.name)
+                expect(catalog, 'run the happy journey first').to.exist
+                apiRequest('POST', `${catalogUrl}/catalog/${encodeURIComponent(catalog.id)}/productOffering`, {
+                  name: `Removal offer ${suffix}`, description: 'Characteristic reference cleanup',
+                  lifecycleStatus: 'Active', isBundle: false, version: '1.0',
+                  productSpecification: { id: spec.id, href: spec.href },
+                  productOfferingPrice: [{ id: plan.id, href: plan.href }],
+                  productOfferingTerm: [{ name: 'License', description: 'E2E terms' }, { name: 'procurement', description: 'automatic' }],
+                }).its('status').should('eq', 201)
+                apiRequest('PATCH', specUrl, {
+                  productSpecCharacteristic: [removed, { ...retained, id: removed.id }],
+                }, false).its('status').should('eq', 422)
+                apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', spec.productSpecCharacteristic)
+                apiRequest('PATCH', specUrl, { productSpecCharacteristic: [retained] })
+                  .its('status').should('be.oneOf', [200, 204])
+                apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', [retained])
+                const assertPrices = () => {
+                  ;[[component, 'Basic'], [constraint, 'Premium']].forEach(([price, value]) => {
+                    apiRequest('GET', `${priceUrl}/${encodeURIComponent(price.id)}`).then(({ body }) => {
+                      expect(body.prodSpecCharValueUse).to.deep.equal([valueUse(retained, value)])
+                    })
+                  })
+                }
+                assertPrices()
+                // Repeating the same removal must leave the retained references intact.
+                apiRequest('PATCH', specUrl, { productSpecCharacteristic: [retained] })
+                  .its('status').should('be.oneOf', [200, 204])
+                assertPrices()
+                apiRequest('PATCH', specUrl, { lifecycleStatus: 'Launched' })
+                  .its('status').should('be.oneOf', [200, 204])
+                apiRequest('PATCH', specUrl, { productSpecCharacteristic: [] }, false).then(({ status, body }) => {
+                  expect(status).to.eq(422)
+                  expect(JSON.stringify(body)).to.include('Product specification characteristics can only be removed from active product specifications')
+                })
+                apiRequest('GET', specUrl).its('body.productSpecCharacteristic').should('deep.equal', [retained])
+                assertPrices()
+              })
             })
           })
         })

@@ -16,7 +16,7 @@ interface OrganizationProfile {
   contactMedium?: { mediumType?: string }[]
 }
 
-// Same completeness rules as the frontend's incomplete-organization notice.
+// An organization needs a country and an email for marketplace operations.
 const hasCountry = (profile: OrganizationProfile) =>
   (profile.partyCharacteristic ?? []).some(item => item.name === 'country' && item.value !== undefined && item.value !== null)
 const hasEmail = (profile: OrganizationProfile) =>
@@ -34,13 +34,19 @@ function organizationProfile(name: OrganizationName): Cypress.Chainable<Organiza
 
 function completeThroughProfile(name: OrganizationName, profile: OrganizationProfile) {
   cy.changeSessionTo(name)
-  cy.getBySel('organizationNoticeProfile').should('be.visible').click()
+  cy.getBySel('userDropdown').then($menu => {
+    if (!$menu.is(':visible')) cy.getBySel('loggedAcc').filter(':visible').click()
+  })
+  cy.getBySel('userProfile').should('be.visible').click()
+  // Acting for an organization, the profile opens on the company section.
   cy.location('pathname').should('eq', '/profile')
   if (!hasCountry(profile)) cy.getBySel('orgCountry').select(ORGANIZATION_COUNTRY)
   if (!hasEmail(profile)) {
-    cy.get('org-info #contactTitle').type('Email')
-    cy.get('org-info input[formControlName="email"]').filter(':visible').type(ORGANIZATION_EMAILS[name])
-    cy.getBySel('saveOrgProfile').click()
+    cy.getBySel('addContact').click()
+    cy.getBySel('contactCategory').should('be.visible').type('Email')
+    cy.getBySel('contactTypeEmail').check()
+    cy.getBySel('contactEmail').should('be.visible').type(ORGANIZATION_EMAILS[name])
+    cy.getBySel('saveOrgProfile').should('be.enabled').click()
   }
   cy.getBySel('orgUpdate').click()
   cy.wait('@updateOrganization').its('response.statusCode').should('be.oneOf', [200, 204])
@@ -48,42 +54,19 @@ function completeThroughProfile(name: OrganizationName, profile: OrganizationPro
 
 /**
  * Give both test organizations the country and email required for marketplace
- * operations. Call it right after cy.loginAsAdmin(): the frontend starts in the
- * user's first organization, and while that organization is incomplete its
- * notice covers the account menu used to change sessions.
+ * operations. Call it right after cy.loginAsAdmin().
  *
- * Each incomplete organization is updated from the profile linked in its
- * notice. Complete profiles are left untouched. The active session is unspecified;
- * callers select the session they need afterwards.
+ * Each incomplete organization is updated from its company profile, opened
+ * through the account menu. Complete profiles are left untouched. The active
+ * session is unspecified; callers select the session they need afterwards.
  */
 export function completeOrganizationProfiles() {
   cy.intercept('PATCH', '**/party/organization/*').as('updateOrganization')
-  cy.window({ log: false }).then(win => {
-    const session = JSON.parse(win.localStorage.getItem('login_items') || '{}')
-    const names = Object.keys(ORGANIZATION_EMAILS) as OrganizationName[]
-    const current = names.find(name =>
-      session.organizations?.some((item: any) => item.name === name && item.id === session.logged_as))
-    if (current) {
-      organizationProfile(current).then(profile => {
-        if (!hasCountry(profile) || !hasEmail(profile)) {
-          completeThroughProfile(current, profile)
-        } else {
-          // A payment-only reminder can also cover the session switcher.
-          cy.get('app-organization-profile-notice').should('have.attr', 'aria-busy', 'false')
-          cy.get('app-organization-profile-notice').then(notice => {
-            if (notice.find('[data-cy="closeOrganizationProfileNotice"]').length) {
-              cy.getBySel('closeOrganizationProfileNotice').click()
-            }
-          })
-        }
-      })
-    }
-    for (const name of names.filter(name => name !== current)) {
-      organizationProfile(name).then(profile => {
-        if (!hasCountry(profile) || !hasEmail(profile)) completeThroughProfile(name, profile)
-      })
-    }
-  })
+  for (const name of Object.keys(ORGANIZATION_EMAILS) as OrganizationName[]) {
+    organizationProfile(name).then(profile => {
+      if (!hasCountry(profile) || !hasEmail(profile)) completeThroughProfile(name, profile)
+    })
+  }
 }
 
 /** Standard VAT percentage of the organizations' country, as served by the VAT mock. */

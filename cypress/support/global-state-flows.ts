@@ -33,7 +33,20 @@ export function waitForOrderList(action: () => void = () => {}): void {
 
 export function confirmOrderAction(): void {
   cy.getBySel('confirmActionBtn').click()
-  cy.wait('@patchOrder').its('response.statusCode').should('eq', 200)
+  cy.wait('@patchOrder').then(({ response }) => {
+    expect(response?.statusCode).to.eq(200)
+    const order = response!.body
+    const buyer = order.relatedParty.find((party: any) => party.role.toLowerCase() === 'buyer')
+    const completed = order.productOrderItem
+      .filter((item: any) => item.state === 'completed')
+      .map((item: any) => item.productOffering.id)
+
+    api('GET', `/inventory/product?name=oid-${encodeURIComponent(order.id)}&status=active`, undefined, true, buyer.id)
+      .then(({ body }) => {
+        expect(body.map((product: any) => product.productOffering.id), 'active offerings for this order')
+          .to.have.members(completed)
+      })
+  })
   cy.wait('@patchOrder').its('response.statusCode').should('eq', 200)
   cy.getBySel('confirmActionBtn').should('not.be.visible')
 }

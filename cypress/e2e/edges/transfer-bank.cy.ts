@@ -9,6 +9,7 @@ import {
   clickLoadMoreUntilGone,
   waitForInitialPaginatedList,
   waitForPaginatedTab,
+  selectPublishedOfferings,
 } from '../../support/form-helpers'
 
 /**
@@ -82,9 +83,7 @@ describeForDpas('Manual Bill Settle Edge Case', {
       openAccountPage('offerings')
       cy.getBySel('offerSection').click()
     })
-    waitForPaginatedTab('**/catalog/productOffering?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Published').click()
-    })
+    selectPublishedOfferings()
     clickLoadMoreUntilGone(10, '[data-cy="offerRow"]')
     cy.contains('[data-cy="offerRow"]', offeringName).should('contain.text', 'Published')
 

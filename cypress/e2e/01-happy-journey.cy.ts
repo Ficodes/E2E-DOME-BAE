@@ -18,7 +18,10 @@ import {
   createUsageSpec,
   clickLoadMoreUntilGone,
   waitForInitialPaginatedList,
-  waitForPaginatedTab
+  selectPublishedCatalogs,
+  selectPublishedOfferings,
+  selectValidatedProductSpecs,
+  selectValidatedUsageSpecs,
 } from '../support/form-helpers'
 
 describe('Happy Journey E2E', {
@@ -67,9 +70,7 @@ describe('Happy Journey E2E', {
       expect(response?.statusCode).to.be.oneOf([200, 204])
       expect(request.body.lifecycleStatus).to.eq('Launched')
     })
-    waitForPaginatedTab('**/usage/usageSpecification?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Validated').should('be.enabled').click()
-    })
+    selectValidatedUsageSpecs()
     clickLoadMoreUntilGone(10, '[data-cy="usageSpecRow"]')
     cy.contains('[data-cy="usageSpecRow"]', HAPPY_JOURNEY.metric.name).should('contain.text', 'Validated')
 
@@ -145,9 +146,7 @@ describe('Happy Journey E2E', {
       openAccountPage('offerings')
       cy.getBySel('catalogSection').click()
     })
-    waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Published').click()
-    })
+    selectPublishedCatalogs()
     cy.getBySel('catalogTable').should('be.visible')
     cy.getBySel('catalogTable').contains(catalogName).parents('[data-cy="catalogRow"]').should('contain.text', 'Published')
 
@@ -155,9 +154,7 @@ describe('Happy Journey E2E', {
     waitForInitialPaginatedList('**/catalog/productSpecification?*', () => {
       cy.getBySel('prdSpecSection').click()
     })
-    waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Validated').click()
-    })
+    selectValidatedProductSpecs()
     cy.getBySel('prodSpecTable').should('be.visible')
     cy.getBySel('prodSpecTable').contains(productSpecName).parents('[data-cy="prodSpecRow"]').should('contain.text', 'Validated')
 
@@ -165,9 +162,7 @@ describe('Happy Journey E2E', {
     waitForInitialPaginatedList('**/catalog/productOffering?*', () => {
       cy.getBySel('offerSection').click()
     })
-    waitForPaginatedTab('**/catalog/productOffering?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Published').click()
-    })
+    selectPublishedOfferings()
     cy.getBySel('offers').should('be.visible')
     cy.getBySel('offers').contains(offeringName).parents('[data-cy="offerRow"]').should('contain.text', 'Published')
 

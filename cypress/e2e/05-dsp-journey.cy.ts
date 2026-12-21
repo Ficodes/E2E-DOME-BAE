@@ -7,7 +7,9 @@ import {
   createDspOffering,
   updateOffering,
   waitForInitialPaginatedList,
-  waitForPaginatedTab,
+  selectPublishedCatalogs,
+  selectPublishedOfferings,
+  selectValidatedProductSpecs,
   clickLoadMoreUntilFound,
 } from '../support/form-helpers'
 import { HAPPY_JOURNEY } from '../support/happy-journey-constants'
@@ -93,26 +95,20 @@ describe('DSP Journey E2E', {
     waitForInitialPaginatedList('**/catalog/catalog?*', () => {
       cy.getBySel('catalogSection').click()
     })
-    waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Published').click()
-    })
+    selectPublishedCatalogs()
     cy.getBySel('catalogTable').contains(catalogName).should('be.visible')
 
     waitForInitialPaginatedList('**/catalog/productSpecification?*', () => {
       cy.getBySel('prdSpecSection').click()
     })
-    waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Validated').click()
-    })
+    selectValidatedProductSpecs()
     clickLoadMoreUntilFound(productSpecName, '[data-cy="prodSpecRow"]')
     cy.getBySel('prodSpecTable').contains(productSpecName).parents('[data-cy="prodSpecRow"]').contains('Validated')
 
     waitForInitialPaginatedList('**/catalog/productOffering?*', () => {
       cy.getBySel('offerSection').click()
     })
-    waitForPaginatedTab('**/catalog/productOffering?*lifecycleStatus=Launched*', () => {
-      cy.contains('button', 'Published').click()
-    })
+    selectPublishedOfferings()
     clickLoadMoreUntilFound(offeringName, '[data-cy="offerRow"]')
     cy.getBySel('offers').contains(offeringName).parents('[data-cy="offerRow"]').contains('Published')
 

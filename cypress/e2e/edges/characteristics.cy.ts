@@ -3,7 +3,7 @@ import { HAPPY_JOURNEY } from '../../support/happy-journey-constants'
 import {
   addToCartAndWait,
   createProductSpec, createOffering, updateOffering,
-  clickLoadMoreUntilFound, waitForInitialPaginatedList,
+  clickLoadMoreUntilFound, waitForInitialPaginatedList, selectDraftOfferings,
 } from '../../support/form-helpers'
 
 // Run 01-happy-journey.cy.ts once first. Each attempt owns its specs/prices/offers,
@@ -35,6 +35,8 @@ describe('Product characteristics E2E', () => {
       })
       openAccountPage('offerings')
       cy.getBySel('offerSection').click()
+      // The offering is still a draft here.
+      selectDraftOfferings()
       cy.getBySel('offers').should('be.visible')
       clickLoadMoreUntilFound(offerName, '[data-cy="offerRow"]', 20)
     }

@@ -8,24 +8,22 @@ import {
   clickLoadMoreUntilGone,
   waitForInitialPaginatedList,
   waitForPaginatedTab,
+  selectPublishedCatalogs,
+  selectValidatedProductSpecs,
 } from '../../support/form-helpers'
 import { confirmOrderAction } from '../../support/global-state-flows'
 
 function verifySharedCatalogAndProductSpec(catalogName: string, productSpecName: string): void {
   openAccountPage('offerings')
   cy.getBySel('catalogSection').click()
-  waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Published').click()
-  })
+  selectPublishedCatalogs()
   clickLoadMoreUntilGone(10, '[data-cy="catalogRow"]')
   cy.getBySel('catalogTable').contains(catalogName).should('be.visible')
 
   waitForInitialPaginatedList('**/catalog/productSpecification?*', () => {
     cy.getBySel('prdSpecSection').click()
   })
-  waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectValidatedProductSpecs()
   clickLoadMoreUntilGone(10, '[data-cy="prodSpecRow"]')
   cy.getBySel('prodSpecTable').contains(productSpecName).should('be.visible')
 }

@@ -287,9 +287,9 @@ export function createCatalog({ name, description }: CatalogParams): void {
   // Step 2: Finish catalog creation
   cy.getBySel('catalogFinish').click()
 
-  // Close feedback modal if it appears, then wait for redirect back to catalog list
+  // Close feedback modal if it appears, then show the drafts in the catalog list
   cy.closeFeedbackModalIfVisible()
-  cy.getBySel('catalogTable').should('be.visible')
+  selectDraftCatalogs()
 
   // Verify catalog appears in table
   cy.getBySel('catalogTable').should('be.visible')
@@ -314,9 +314,7 @@ export function updateCatalogStatus({ name, status }: UpdateCatalogStatusParams)
 
   // Allow the TMForum API list cache to expire before requesting the new status.
   cy.wait(2500)
-  waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Published').click()
-  })
+  selectPublishedCatalogs()
   clickLoadMoreUntilGone(10, '[data-cy="catalogRow"]')
   cy.getBySel('catalogTable').contains(name).parents('[data-cy="catalogRow"]').within(() => {
     cy.getBySel('catalogStatus').should('contain.text', 'Published')
@@ -404,6 +402,7 @@ export function createProductSpec({
   cy.closeFeedbackModalIfVisible()
 
   // Verify product spec appears in table
+  selectDraftProductSpecs()
   cy.getBySel('prodSpecTable').should('be.visible')
   cy.getBySel('prodSpecTable').contains(name).should('be.visible')
   return createdResource(saves, `Product specification ${name}`)
@@ -426,9 +425,7 @@ export function updateProductSpecStatus({ name, status }: UpdateProductSpecStatu
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectValidatedProductSpecs()
   clickLoadMoreUntilGone(10, '[data-cy="prodSpecRow"]')
   cy.getBySel('prodSpecTable').contains(name).parents('[data-cy="prodSpecRow"]').should('contain.text', 'Validated')
 }
@@ -595,6 +592,7 @@ export function createOffering({
   cy.closeFeedbackModalIfVisible()
 
   // Verify offering was created in table
+  selectDraftOfferings()
   cy.getBySel('offers').should('be.visible')
 
   clickLoadMoreUntilFound(name, '[data-cy="offerRow"]')
@@ -658,6 +656,45 @@ export function openInvoices(): void {
 export function waitForPaginatedTab(apiPattern: string | string[], action: () => void, idleMs = 300): void {
   createRequestTracker(apiPattern, idleMs, Number.POSITIVE_INFINITY).waitForAction(action)
 }
+
+/**
+ * Show a lifecycle tab (Draft, Published, Validated...) of a provider list:
+ * catalogs, offerings or specifications. The default tab depends on the
+ * frontend version, and selecting the tab already shown sends no request, so
+ * the tab is clicked, and its requests awaited, only when it is not selected.
+ * Tabs stay disabled while their list loads, so an enabled tab means a loaded list.
+ */
+export function selectProviderTab(tab: string, apiPattern: string | string[]): void {
+  cy.contains('button', tab).should('be.visible').and('be.enabled').then($tab => {
+    // The selected tab is underlined with the primary colour.
+    if ($tab.hasClass('border-primary-100')) return
+    waitForPaginatedTab(apiPattern, () => cy.wrap($tab).click())
+  })
+}
+
+const CATALOG_LIST = '**/catalog/catalog?*'
+const PRODUCT_SPEC_LIST = '**/catalog/productSpecification?*'
+const OFFERING_LIST = ['**/catalog/productOffering?*', '**/catalog/productOfferingPrice/**']
+const SERVICE_SPEC_LIST = '**/service/serviceSpecification?*'
+const RESOURCE_SPEC_LIST = '**/resource/resourceSpecification?*'
+const USAGE_SPEC_LIST = '**/usage/usageSpecification?*'
+
+/** Draft tab of the catalog list, where new catalogs appear. */
+export const selectDraftCatalogs = () => selectProviderTab('Draft', CATALOG_LIST)
+/** Published tab of the catalog list. */
+export const selectPublishedCatalogs = () => selectProviderTab('Published', CATALOG_LIST)
+/** Draft tab of the product specification list, where new specifications appear. */
+export const selectDraftProductSpecs = () => selectProviderTab('Draft', PRODUCT_SPEC_LIST)
+/** Validated tab of the product specification list. */
+export const selectValidatedProductSpecs = () => selectProviderTab('Validated', PRODUCT_SPEC_LIST)
+/** Draft tab of the offering list, where new offerings appear. */
+export const selectDraftOfferings = () => selectProviderTab('Draft', OFFERING_LIST)
+/** Published tab of the offering list. */
+export const selectPublishedOfferings = () => selectProviderTab('Published', OFFERING_LIST)
+/** Draft tab of the usage specification list, where new specifications appear. */
+export const selectDraftUsageSpecs = () => selectProviderTab('Draft', USAGE_SPEC_LIST)
+/** Validated tab of the usage specification list. */
+export const selectValidatedUsageSpecs = () => selectProviderTab('Validated', USAGE_SPEC_LIST)
 
 /**
  * Register a single intercept for reuse across multiple actions.
@@ -884,7 +921,8 @@ export function createServiceSpec({ name, description, characteristics = [] }: S
   cy.closeFeedbackModalIfVisible()
 
   // Verify service spec appears in list
-  cy.contains(name).should('be.visible')
+  selectProviderTab('Draft', SERVICE_SPEC_LIST)
+  cy.getBySel('servSpecTable').contains(name).should('be.visible')
 }
 
 /**
@@ -944,7 +982,8 @@ export function createResourceSpec({ name, description, characteristics = [] }: 
   cy.closeFeedbackModalIfVisible()
 
   // Verify resource spec appears in list
-  cy.contains(name).should('be.visible')
+  selectProviderTab('Draft', RESOURCE_SPEC_LIST)
+  cy.getBySel('resSpecTable').contains(name).should('be.visible')
 }
 
 /**
@@ -964,9 +1003,7 @@ export function updateResourceSpecStatus({ name, status }: UpdateResourceSpecSta
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/resource/resourceSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectProviderTab('Validated', RESOURCE_SPEC_LIST)
   clickLoadMoreUntilGone(10, '[data-cy="resSpecRow"]')
   cy.getBySel('resSpecTable').contains(name).parents('[data-cy="resSpecRow"]').should('contain.text', 'Validated')
 }
@@ -988,9 +1025,7 @@ export function updateServiceSpecStatus({ name, status }: UpdateServiceSpecStatu
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/service/serviceSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectProviderTab('Validated', SERVICE_SPEC_LIST)
   clickLoadMoreUntilGone(10, '[data-cy="servSpecRow"]')
   cy.getBySel('servSpecTable').contains(name).parents('[data-cy="servSpecRow"]').should('contain.text', 'Validated')
 }
@@ -1040,6 +1075,7 @@ export function createDspProductSpec({ name, version = '0.1', brand, productNumb
   cy.getBySel('prodSpecLater').should('be.enabled').click()
   cy.closeFeedbackModalIfVisible()
 
+  selectDraftProductSpecs()
   cy.getBySel('prodSpecTable').should('be.visible')
   cy.getBySel('prodSpecTable').contains(name).should('be.visible')
 }
@@ -1136,6 +1172,7 @@ export function createDspOffering({
   })
 
   cy.closeFeedbackModalIfVisible()
+  selectDraftOfferings()
   cy.getBySel('offers').should('be.visible')
   clickLoadMoreUntilGone(10, '[data-cy="offerRow"]')
   cy.getBySel('offers').contains(name).should('be.visible')
@@ -1188,6 +1225,7 @@ export function createUsageSpec({ name, description, metrics = [] }: UsageSpecPa
   cy.closeFeedbackModalIfVisible()
 
   // Verify usage spec appears in table
+  selectDraftUsageSpecs()
   cy.getBySel('usageSpecTable').should('be.visible')
   cy.getBySel('usageSpecTable').contains(name).should('be.visible')
   return createdResource(saves, `Usage specification ${name}`)

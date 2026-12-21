@@ -36,12 +36,15 @@ export function confirmOrderAction(): void {
   cy.wait('@patchOrder').then(({ response }) => {
     expect(response?.statusCode).to.eq(200)
     const order = response!.body
-    const buyer = order.relatedParty.find((party: any) => party.role.toLowerCase() === 'buyer')
     const completed = order.productOrderItem
       .filter((item: any) => item.state === 'completed')
       .map((item: any) => item.productOffering.id)
 
-    api('GET', `/inventory/product?name=oid-${encodeURIComponent(order.id)}&status=active`, undefined, true, buyer.id)
+    // The seller confirms the order, but Inventory requires the buyer's organization ID from checkout.
+    const url = `/inventory/product?name=oid-${encodeURIComponent(order.id)}&status=active`
+    return cy.get('@createOrder').its('request.headers.x-organization')
+      .should('be.a', 'string').and('not.be.empty')
+      .then(buyerOrgId => api('GET', url, undefined, true, buyerOrgId))
       .then(({ body }) => {
         expect(body.map((product: any) => product.productOffering.id), 'active offerings for this order')
           .to.have.members(completed)

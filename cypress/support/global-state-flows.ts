@@ -9,7 +9,8 @@ import {
   clickLoadMoreUntilFound,
   createRequestTracker,
   waitForInitialPaginatedList,
-  waitForPaginatedTab,
+  selectPublishedCatalogs,
+  selectValidatedProductSpecs,
 } from './form-helpers'
 
 export const unchecked= 'unchecked'
@@ -66,12 +67,10 @@ export function setupGlobalStateBefore(params: GlobalStateSetupParams) {
   })
   // Verify that catalog and product spec exist (from happy journey test)
   openAccountPage('offerings')
-  // The default Draft view may already be loaded and can be empty. Select the
+  // The list may open on another tab, which can be empty. Select the
   // Published tab before requiring the table containing the shared catalogue.
   cy.getBySel('catalogSection').click()
-  waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Published').click()
-  })
+  selectPublishedCatalogs()
   cy.getBySel('catalogTable').should('be.visible')
   clickLoadMoreUntilGone(10, '[data-cy="catalogRow"]')
   cy.getBySel('catalogTable').contains(catalogName).should('be.visible')
@@ -79,9 +78,7 @@ export function setupGlobalStateBefore(params: GlobalStateSetupParams) {
   waitForInitialPaginatedList('**/catalog/productSpecification?*', () => {
     cy.getBySel('prdSpecSection').click()
   })
-  waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectValidatedProductSpecs()
   cy.getBySel('prodSpecTable').should('be.visible')
   clickLoadMoreUntilGone(10, '[data-cy="prodSpecRow"]')
   cy.getBySel('prodSpecTable').contains(productSpecName).should('be.visible')

@@ -287,9 +287,9 @@ export function createCatalog({ name, description }: CatalogParams): void {
   // Step 2: Finish catalog creation
   cy.getBySel('catalogFinish').click()
 
-  // Close feedback modal if it appears, then wait for redirect back to catalog list
+  // Close feedback modal if it appears, then show the drafts in the catalog list
   cy.closeFeedbackModalIfVisible()
-  cy.getBySel('catalogTable').should('be.visible')
+  selectDraftCatalogs()
 
   // Verify catalog appears in table
   cy.getBySel('catalogTable').should('be.visible')
@@ -314,9 +314,7 @@ export function updateCatalogStatus({ name, status }: UpdateCatalogStatusParams)
 
   // Allow the TMForum API list cache to expire before requesting the new status.
   cy.wait(2500)
-  waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Published').click()
-  })
+  selectPublishedCatalogs()
   clickLoadMoreUntilGone(10, '[data-cy="catalogRow"]')
   cy.getBySel('catalogTable').contains(name).parents('[data-cy="catalogRow"]').within(() => {
     cy.getBySel('catalogStatus').should('contain.text', 'Published')
@@ -404,6 +402,7 @@ export function createProductSpec({
   cy.closeFeedbackModalIfVisible()
 
   // Verify product spec appears in table
+  selectDraftProductSpecs()
   cy.getBySel('prodSpecTable').should('be.visible')
   cy.getBySel('prodSpecTable').contains(name).should('be.visible')
   return createdResource(saves, `Product specification ${name}`)
@@ -426,9 +425,7 @@ export function updateProductSpecStatus({ name, status }: UpdateProductSpecStatu
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectValidatedProductSpecs()
   clickLoadMoreUntilGone(10, '[data-cy="prodSpecRow"]')
   cy.getBySel('prodSpecTable').contains(name).parents('[data-cy="prodSpecRow"]').should('contain.text', 'Validated')
 }
@@ -595,6 +592,7 @@ export function createOffering({
   cy.closeFeedbackModalIfVisible()
 
   // Verify offering was created in table
+  selectDraftOfferings()
   cy.getBySel('offers').should('be.visible')
 
   clickLoadMoreUntilFound(name, '[data-cy="offerRow"]')
@@ -658,6 +656,49 @@ export function openInvoices(): void {
 export function waitForPaginatedTab(apiPattern: string | string[], action: () => void, idleMs = 300): void {
   createRequestTracker(apiPattern, idleMs, Number.POSITIVE_INFINITY).waitForAction(action)
 }
+
+/**
+ * Show a lifecycle tab (Draft, Published, Validated...) of a provider list:
+ * catalogs, offerings or specifications. The default tab depends on the
+ * frontend version, and selecting the tab already shown sends no request, so
+ * the tab is clicked, and its requests awaited, only when it is not selected.
+ * Tabs stay disabled while their list loads, so an enabled tab means a loaded list.
+ */
+export function selectProviderTab(tab: string, apiPattern: string | string[]): void {
+  cy.contains('button', tab).should('be.visible').and('be.enabled').then($tab => {
+    // The selected tab is underlined with the primary colour.
+    if ($tab.hasClass('border-primary-100')) return
+    waitForPaginatedTab(apiPattern, () => cy.wrap($tab).click())
+  })
+}
+
+const CATALOG_LIST = '**/catalog/catalog?*'
+const PRODUCT_SPEC_LIST = '**/catalog/productSpecification?*'
+const OFFERING_LIST = ['**/catalog/productOffering?*', '**/catalog/productOfferingPrice/**']
+const SERVICE_SPEC_LIST = '**/service/serviceSpecification?*'
+const RESOURCE_SPEC_LIST = '**/resource/resourceSpecification?*'
+const USAGE_SPEC_LIST = '**/usage/usageSpecification?*'
+
+/** Draft tab of the catalog list, where new catalogs appear. */
+export const selectDraftCatalogs = () => selectProviderTab('Draft', CATALOG_LIST)
+/** Published tab of the catalog list. */
+export const selectPublishedCatalogs = () => selectProviderTab('Published', CATALOG_LIST)
+/** Draft tab of the product specification list, where new specifications appear. */
+export const selectDraftProductSpecs = () => selectProviderTab('Draft', PRODUCT_SPEC_LIST)
+/** Validated tab of the product specification list. */
+export const selectValidatedProductSpecs = () => selectProviderTab('Validated', PRODUCT_SPEC_LIST)
+/** Draft tab of the offering list, where new offerings appear. */
+export const selectDraftOfferings = () => selectProviderTab('Draft', OFFERING_LIST)
+/** Published tab of the offering list. */
+export const selectPublishedOfferings = () => selectProviderTab('Published', OFFERING_LIST)
+/** Draft tab of the usage specification list, where new specifications appear. */
+export const selectDraftUsageSpecs = () => selectProviderTab('Draft', USAGE_SPEC_LIST)
+/** Validated tab of the usage specification list. */
+export const selectValidatedUsageSpecs = () => selectProviderTab('Validated', USAGE_SPEC_LIST)
+/** Draft tab of the service specification list, where new specifications appear. */
+export const selectDraftServiceSpecs = () => selectProviderTab('Draft', SERVICE_SPEC_LIST)
+/** Draft tab of the resource specification list, where new specifications appear. */
+export const selectDraftResourceSpecs = () => selectProviderTab('Draft', RESOURCE_SPEC_LIST)
 
 /**
  * Register a single intercept for reuse across multiple actions.
@@ -755,6 +796,8 @@ function clickLoadMoreAndWaitForItems(
  * Click "Load More" repeatedly until all items are loaded.
  * Each click must add items and finish loading before the button is checked again.
  * Optionally waits for itemSelector to be visible before starting.
+ * Numbered pagers replace the items on each page, so lists using them (search,
+ * catalog pages) cannot be fully loaded: use clickLoadMoreUntilFound there.
  */
 export function clickLoadMoreUntilGone(maxClicks = 10, itemSelector?: string): void {
   if (itemSelector) {
@@ -784,30 +827,64 @@ export function clickLoadMoreUntilGone(maxClicks = 10, itemSelector?: string): v
   clickIfExists(maxClicks)
 }
 
+/** Numbered pager: click a page button and wait until that page replaces the shown items. */
+function goToPage(button: HTMLElement, currentPage: string): void {
+  cy.wrap(button).scrollIntoView().click()
+  // The list switches the items and the current page number together.
+  cy.get('[data-cy="pagerPage"][aria-current="page"]').should($page => {
+    expect($page.text().trim(), 'current page after the page change').not.to.eq(currentPage)
+  })
+  cy.getBySel('pagerLoading').should('not.exist')
+}
+
 /**
- * Load paginated items until a specific card or row is present.
- * This also waits for a delayed Load more button before deciding the item is absent.
+ * Page through a list until a specific card or row is present.
+ * Lists either accumulate pages with Load more or, when the API returns a total,
+ * replace them with a numbered pager (search and catalog pages); both are handled.
+ * Search restores the page last shown when coming back from an offering, so a
+ * numbered list is rewound to its first page once before paging forward.
+ * This also waits for a delayed Load more button or pager before deciding the item is absent.
  */
 export function clickLoadMoreUntilFound(targetText: string, itemSelector: string, maxClicks = 10): void {
-  const findOrLoad = (remaining: number): void => {
+  const hasTarget = ($body: JQuery<HTMLElement>) =>
+    [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
+  const loadMoreButton = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="loadMore"]:visible')[0] as HTMLElement | undefined
+  const nextPageButton = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="pagerNext"]:visible:enabled')[0] as HTMLElement | undefined
+  const currentPage = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="pagerPage"][aria-current="page"]').text().trim()
+  // The pager always lists the first page.
+  const firstPageButton = ($body: JQuery<HTMLElement>, rewound: boolean) => rewound ? undefined
+    : $body.find('[data-cy="pagerPage"]:visible').filter((_, page) => page.textContent?.trim() === '1')
+      .not('[aria-current="page"]')[0] as HTMLElement | undefined
+
+  const findOrLoad = (remaining: number, rewound: boolean): void => {
     cy.get('body').should($body => {
-      const hasTarget = [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
-      const hasLoadMore = $body.find('[data-cy="loadMore"]:visible').length > 0
-      expect(hasTarget || hasLoadMore, `${targetText} or Load more is available`).to.eq(true)
+      const canContinue = Boolean(loadMoreButton($body) || firstPageButton($body, rewound) || nextPageButton($body))
+      expect(hasTarget($body) || canContinue, `${targetText} or another page is available`).to.eq(true)
     }).then($body => {
-      const hasTarget = [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
-      if (hasTarget) return
+      if (hasTarget($body)) return
+
+      const firstPage = firstPageButton($body, rewound)
+      if (firstPage) {
+        goToPage(firstPage, currentPage($body))
+        findOrLoad(remaining, true)
+        return
+      }
 
       expect(remaining, `pages remaining while looking for ${targetText}`).to.be.greaterThan(0)
-      const loadMore = $body.find('[data-cy="loadMore"]:visible')[0] as HTMLElement
-      const previousItemCount = $body.find(itemSelector).length
-
-      clickLoadMoreAndWaitForItems(loadMore, itemSelector, previousItemCount)
-      findOrLoad(remaining - 1)
+      const loadMore = loadMoreButton($body)
+      if (loadMore) {
+        clickLoadMoreAndWaitForItems(loadMore, itemSelector, $body.find(itemSelector).length)
+      } else {
+        goToPage(nextPageButton($body)!, currentPage($body))
+      }
+      findOrLoad(remaining - 1, true)
     })
   }
 
-  findOrLoad(maxClicks)
+  findOrLoad(maxClicks, false)
 }
 
 /**
@@ -884,7 +961,8 @@ export function createServiceSpec({ name, description, characteristics = [] }: S
   cy.closeFeedbackModalIfVisible()
 
   // Verify service spec appears in list
-  cy.contains(name).should('be.visible')
+  selectDraftServiceSpecs()
+  cy.getBySel('servSpecTable').contains(name).should('be.visible')
 }
 
 /**
@@ -944,7 +1022,8 @@ export function createResourceSpec({ name, description, characteristics = [] }: 
   cy.closeFeedbackModalIfVisible()
 
   // Verify resource spec appears in list
-  cy.contains(name).should('be.visible')
+  selectDraftResourceSpecs()
+  cy.getBySel('resSpecTable').contains(name).should('be.visible')
 }
 
 /**
@@ -964,9 +1043,7 @@ export function updateResourceSpecStatus({ name, status }: UpdateResourceSpecSta
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/resource/resourceSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectProviderTab('Validated', RESOURCE_SPEC_LIST)
   clickLoadMoreUntilGone(10, '[data-cy="resSpecRow"]')
   cy.getBySel('resSpecTable').contains(name).parents('[data-cy="resSpecRow"]').should('contain.text', 'Validated')
 }
@@ -988,9 +1065,7 @@ export function updateServiceSpecStatus({ name, status }: UpdateServiceSpecStatu
   cy.closeFeedbackModalIfVisible()
 
   cy.wait(2500)
-  waitForPaginatedTab('**/service/serviceSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectProviderTab('Validated', SERVICE_SPEC_LIST)
   clickLoadMoreUntilGone(10, '[data-cy="servSpecRow"]')
   cy.getBySel('servSpecTable').contains(name).parents('[data-cy="servSpecRow"]').should('contain.text', 'Validated')
 }
@@ -1040,6 +1115,7 @@ export function createDspProductSpec({ name, version = '0.1', brand, productNumb
   cy.getBySel('prodSpecLater').should('be.enabled').click()
   cy.closeFeedbackModalIfVisible()
 
+  selectDraftProductSpecs()
   cy.getBySel('prodSpecTable').should('be.visible')
   cy.getBySel('prodSpecTable').contains(name).should('be.visible')
 }
@@ -1136,6 +1212,7 @@ export function createDspOffering({
   })
 
   cy.closeFeedbackModalIfVisible()
+  selectDraftOfferings()
   cy.getBySel('offers').should('be.visible')
   clickLoadMoreUntilGone(10, '[data-cy="offerRow"]')
   cy.getBySel('offers').contains(name).should('be.visible')
@@ -1188,6 +1265,7 @@ export function createUsageSpec({ name, description, metrics = [] }: UsageSpecPa
   cy.closeFeedbackModalIfVisible()
 
   // Verify usage spec appears in table
+  selectDraftUsageSpecs()
   cy.getBySel('usageSpecTable').should('be.visible')
   cy.getBySel('usageSpecTable').contains(name).should('be.visible')
   return createdResource(saves, `Usage specification ${name}`)

@@ -6,26 +6,25 @@ import {
   createOffering,
   updateOffering,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   waitForInitialPaginatedList,
   waitForPaginatedTab,
+  selectPublishedCatalogs,
+  selectValidatedProductSpecs,
 } from '../../support/form-helpers'
 import { confirmOrderAction } from '../../support/global-state-flows'
 
 function verifySharedCatalogAndProductSpec(catalogName: string, productSpecName: string): void {
   openAccountPage('offerings')
   cy.getBySel('catalogSection').click()
-  waitForPaginatedTab('**/catalog/catalog?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Published').click()
-  })
+  selectPublishedCatalogs()
   clickLoadMoreUntilGone(10, '[data-cy="catalogRow"]')
   cy.getBySel('catalogTable').contains(catalogName).should('be.visible')
 
   waitForInitialPaginatedList('**/catalog/productSpecification?*', () => {
     cy.getBySel('prdSpecSection').click()
   })
-  waitForPaginatedTab('**/catalog/productSpecification?*lifecycleStatus=Launched*', () => {
-    cy.contains('button', 'Validated').click()
-  })
+  selectValidatedProductSpecs()
   clickLoadMoreUntilGone(10, '[data-cy="prodSpecRow"]')
   cy.getBySel('prodSpecTable').contains(productSpecName).should('be.visible')
 }
@@ -110,7 +109,7 @@ describe('Manual Offering E2E', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(manualOfferingName, '[data-cy="baeCard"]')
     // Find the manual offering card and open its add-to-cart drawer
     cy.openAddToCartDrawerFromSearch(manualOfferingName)
 
@@ -287,7 +286,7 @@ describe('Payment Automatic with Manual Procurement E2E', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
     // Find the offering card and open its add-to-cart drawer
     cy.openAddToCartDrawerFromSearch(offeringName)
 

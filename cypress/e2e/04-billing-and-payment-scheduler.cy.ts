@@ -9,6 +9,7 @@ import {
   openInvoices,
   updateOffering,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   waitForInitialPaginatedList,
 } from '../support/form-helpers'
 
@@ -193,7 +194,7 @@ describeBilling('Billing Scheduler Period Coverage', {
       openSearch()
     })
     cy.wait('@cartItem')
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 

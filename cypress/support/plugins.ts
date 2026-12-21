@@ -2,7 +2,7 @@ import {
   addToCartAndWait, createCatalog, createOffering, createProductSpec,
   updateCatalogStatus, updateOffering, updateProductSpecStatus,
   updateResourceSpecStatus, updateServiceSpecStatus, waitForInitialPaginatedList, waitForPaginatedTab, clickLoadMoreUntilGone,
-  clickLoadMoreUntilFound, PriceComponent
+  clickLoadMoreUntilFound, PriceComponent, selectDraftServiceSpecs, selectDraftResourceSpecs,
 } from './form-helpers'
 import { confirmOrderAction, waitForOrderList } from './global-state-flows'
 import { openAccountPage, openSearch } from './navigation'
@@ -272,12 +272,20 @@ export function createPluginSpec(plugin: TestPlugin, name: string, failure?: 'pr
   })
 }
 
+/** Draft tab of the plugin's specification list, where new specifications appear. */
+function selectDraftSpecs(plugin: TestPlugin): void {
+  if (plugin.type === 'service') selectDraftServiceSpecs()
+  else selectDraftResourceSpecs()
+}
+
 export function editPluginSpec(plugin: TestPlugin, name: string): void {
   const p = prefix(plugin.type)
   waitForInitialPaginatedList(`**${specPath(plugin.type)}?*`, () => {
     openAccountPage('offerings')
     cy.getBySel(`${p}Section`).click()
   })
+  // The specification is still a draft.
+  selectDraftSpecs(plugin)
   clickLoadMoreUntilGone(30, `[data-cy="${p}Row"]`)
   cy.contains(`[data-cy="${p}Row"]`, name).within(() => {
     cy.getBySel(`${p}Actions`).click()
@@ -312,6 +320,7 @@ export function launchSpec(plugin: TestPlugin, name: string) {
     openAccountPage('offerings')
     cy.getBySel(`${prefix(plugin.type)}Section`).click()
   })
+  selectDraftSpecs(plugin)
   if (plugin.type === 'service') updateServiceSpecStatus({ name, status: 'launched' })
   else updateResourceSpecStatus({ name, status: 'launched' })
 }

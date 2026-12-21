@@ -4,6 +4,7 @@ import {
   addToCartAndWait,
   updateOffering,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   createOffering,
   waitForInitialPaginatedList,
 } from '../../support/form-helpers'
@@ -103,8 +104,8 @@ describe('Multi-Price Component Billing Edge Cases', {
     })
     cy.wait('@cartItem')
 
-    // Load all offerings in case there are many from previous tests
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    // Page through the results in case there are many offerings from previous tests
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 
@@ -213,7 +214,7 @@ describe('Multi-Price Component Billing Edge Cases', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 
@@ -303,7 +304,7 @@ describe('Multi-Price Component Billing Edge Cases', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 

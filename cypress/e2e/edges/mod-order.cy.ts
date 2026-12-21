@@ -9,6 +9,7 @@ import {
   updateOffering,
   createCheckoutBilling,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   waitForInitialPaginatedList,
 } from '../../support/form-helpers'
 
@@ -151,7 +152,7 @@ describe('Product Modification Order E2E', {
     cy.wait('@cartItem')
     cy.getBySel('baeCard').should('be.visible')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 

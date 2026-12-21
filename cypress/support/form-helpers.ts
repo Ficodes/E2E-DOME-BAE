@@ -792,6 +792,8 @@ function clickLoadMoreAndWaitForItems(
  * Click "Load More" repeatedly until all items are loaded.
  * Each click must add items and finish loading before the button is checked again.
  * Optionally waits for itemSelector to be visible before starting.
+ * Numbered pagers replace the items on each page, so lists using them (search,
+ * catalog pages) cannot be fully loaded: use clickLoadMoreUntilFound there.
  */
 export function clickLoadMoreUntilGone(maxClicks = 10, itemSelector?: string): void {
   if (itemSelector) {
@@ -821,25 +823,45 @@ export function clickLoadMoreUntilGone(maxClicks = 10, itemSelector?: string): v
   clickIfExists(maxClicks)
 }
 
+/** Numbered pager: move to the next page and wait until it replaces the shown items. */
+function goToNextPage(nextButton: HTMLElement, currentPage: string): void {
+  cy.wrap(nextButton).scrollIntoView().click()
+  // The list switches the items and the current page number together.
+  cy.get('[data-cy="pagerPage"][aria-current="page"]').should($page => {
+    expect($page.text().trim(), 'current page after Next').not.to.eq(currentPage)
+  })
+  cy.getBySel('pagerLoading').should('not.exist')
+}
+
 /**
- * Load paginated items until a specific card or row is present.
- * This also waits for a delayed Load more button before deciding the item is absent.
+ * Page through a list until a specific card or row is present.
+ * Lists either accumulate pages with Load more or, when the API returns a total,
+ * replace them with a numbered pager (search and catalog pages); both are handled.
+ * This also waits for a delayed Load more button or pager before deciding the item is absent.
  */
 export function clickLoadMoreUntilFound(targetText: string, itemSelector: string, maxClicks = 10): void {
+  const hasTarget = ($body: JQuery<HTMLElement>) =>
+    [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
+  const loadMoreButton = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="loadMore"]:visible')[0] as HTMLElement | undefined
+  const nextPageButton = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="pagerNext"]:visible:enabled')[0] as HTMLElement | undefined
+
   const findOrLoad = (remaining: number): void => {
     cy.get('body').should($body => {
-      const hasTarget = [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
-      const hasLoadMore = $body.find('[data-cy="loadMore"]:visible').length > 0
-      expect(hasTarget || hasLoadMore, `${targetText} or Load more is available`).to.eq(true)
+      const canContinue = Boolean(loadMoreButton($body) || nextPageButton($body))
+      expect(hasTarget($body) || canContinue, `${targetText} or another page is available`).to.eq(true)
     }).then($body => {
-      const hasTarget = [...$body.find(itemSelector)].some(item => item.textContent?.includes(targetText))
-      if (hasTarget) return
+      if (hasTarget($body)) return
 
       expect(remaining, `pages remaining while looking for ${targetText}`).to.be.greaterThan(0)
-      const loadMore = $body.find('[data-cy="loadMore"]:visible')[0] as HTMLElement
-      const previousItemCount = $body.find(itemSelector).length
-
-      clickLoadMoreAndWaitForItems(loadMore, itemSelector, previousItemCount)
+      const loadMore = loadMoreButton($body)
+      if (loadMore) {
+        clickLoadMoreAndWaitForItems(loadMore, itemSelector, $body.find(itemSelector).length)
+      } else {
+        const currentPage = $body.find('[data-cy="pagerPage"][aria-current="page"]').text().trim()
+        goToNextPage(nextPageButton($body)!, currentPage)
+      }
       findOrLoad(remaining - 1)
     })
   }

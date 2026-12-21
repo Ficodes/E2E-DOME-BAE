@@ -6,6 +6,7 @@ import {
   createOffering,
   updateOffering,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   waitForInitialPaginatedList,
   waitForPaginatedTab,
   selectPublishedCatalogs,
@@ -108,7 +109,7 @@ describe('Manual Offering E2E', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(manualOfferingName, '[data-cy="baeCard"]')
     // Find the manual offering card and open its add-to-cart drawer
     cy.openAddToCartDrawerFromSearch(manualOfferingName)
 
@@ -285,7 +286,7 @@ describe('Payment Automatic with Manual Procurement E2E', {
     })
     cy.wait('@cartItem')
 
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
     // Find the offering card and open its add-to-cart drawer
     cy.openAddToCartDrawerFromSearch(offeringName)
 

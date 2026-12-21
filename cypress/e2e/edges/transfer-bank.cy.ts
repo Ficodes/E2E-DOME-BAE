@@ -7,6 +7,7 @@ import {
   createOffering,
   updateOffering,
   clickLoadMoreUntilGone,
+  clickLoadMoreUntilFound,
   waitForInitialPaginatedList,
   waitForPaginatedTab,
   selectPublishedOfferings,
@@ -118,7 +119,7 @@ describeForDpas('Manual Bill Settle Edge Case', {
       openSearch()
     })
     cy.wait('@cartItem')
-    clickLoadMoreUntilGone(10, '[data-cy="baeCard"]')
+    clickLoadMoreUntilFound(offeringName, '[data-cy="baeCard"]')
 
     cy.openAddToCartDrawerFromSearch(offeringName)
 

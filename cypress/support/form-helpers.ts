@@ -695,6 +695,10 @@ export const selectPublishedOfferings = () => selectProviderTab('Published', OFF
 export const selectDraftUsageSpecs = () => selectProviderTab('Draft', USAGE_SPEC_LIST)
 /** Validated tab of the usage specification list. */
 export const selectValidatedUsageSpecs = () => selectProviderTab('Validated', USAGE_SPEC_LIST)
+/** Draft tab of the service specification list, where new specifications appear. */
+export const selectDraftServiceSpecs = () => selectProviderTab('Draft', SERVICE_SPEC_LIST)
+/** Draft tab of the resource specification list, where new specifications appear. */
+export const selectDraftResourceSpecs = () => selectProviderTab('Draft', RESOURCE_SPEC_LIST)
 
 /**
  * Register a single intercept for reuse across multiple actions.
@@ -823,12 +827,12 @@ export function clickLoadMoreUntilGone(maxClicks = 10, itemSelector?: string): v
   clickIfExists(maxClicks)
 }
 
-/** Numbered pager: move to the next page and wait until it replaces the shown items. */
-function goToNextPage(nextButton: HTMLElement, currentPage: string): void {
-  cy.wrap(nextButton).scrollIntoView().click()
+/** Numbered pager: click a page button and wait until that page replaces the shown items. */
+function goToPage(button: HTMLElement, currentPage: string): void {
+  cy.wrap(button).scrollIntoView().click()
   // The list switches the items and the current page number together.
   cy.get('[data-cy="pagerPage"][aria-current="page"]').should($page => {
-    expect($page.text().trim(), 'current page after Next').not.to.eq(currentPage)
+    expect($page.text().trim(), 'current page after the page change').not.to.eq(currentPage)
   })
   cy.getBySel('pagerLoading').should('not.exist')
 }
@@ -837,6 +841,8 @@ function goToNextPage(nextButton: HTMLElement, currentPage: string): void {
  * Page through a list until a specific card or row is present.
  * Lists either accumulate pages with Load more or, when the API returns a total,
  * replace them with a numbered pager (search and catalog pages); both are handled.
+ * Search restores the page last shown when coming back from an offering, so a
+ * numbered list is rewound to its first page once before paging forward.
  * This also waits for a delayed Load more button or pager before deciding the item is absent.
  */
 export function clickLoadMoreUntilFound(targetText: string, itemSelector: string, maxClicks = 10): void {
@@ -846,27 +852,39 @@ export function clickLoadMoreUntilFound(targetText: string, itemSelector: string
     $body.find('[data-cy="loadMore"]:visible')[0] as HTMLElement | undefined
   const nextPageButton = ($body: JQuery<HTMLElement>) =>
     $body.find('[data-cy="pagerNext"]:visible:enabled')[0] as HTMLElement | undefined
+  const currentPage = ($body: JQuery<HTMLElement>) =>
+    $body.find('[data-cy="pagerPage"][aria-current="page"]').text().trim()
+  // The pager always lists the first page.
+  const firstPageButton = ($body: JQuery<HTMLElement>, rewound: boolean) => rewound ? undefined
+    : $body.find('[data-cy="pagerPage"]:visible').filter((_, page) => page.textContent?.trim() === '1')
+      .not('[aria-current="page"]')[0] as HTMLElement | undefined
 
-  const findOrLoad = (remaining: number): void => {
+  const findOrLoad = (remaining: number, rewound: boolean): void => {
     cy.get('body').should($body => {
-      const canContinue = Boolean(loadMoreButton($body) || nextPageButton($body))
+      const canContinue = Boolean(loadMoreButton($body) || firstPageButton($body, rewound) || nextPageButton($body))
       expect(hasTarget($body) || canContinue, `${targetText} or another page is available`).to.eq(true)
     }).then($body => {
       if (hasTarget($body)) return
+
+      const firstPage = firstPageButton($body, rewound)
+      if (firstPage) {
+        goToPage(firstPage, currentPage($body))
+        findOrLoad(remaining, true)
+        return
+      }
 
       expect(remaining, `pages remaining while looking for ${targetText}`).to.be.greaterThan(0)
       const loadMore = loadMoreButton($body)
       if (loadMore) {
         clickLoadMoreAndWaitForItems(loadMore, itemSelector, $body.find(itemSelector).length)
       } else {
-        const currentPage = $body.find('[data-cy="pagerPage"][aria-current="page"]').text().trim()
-        goToNextPage(nextPageButton($body)!, currentPage)
+        goToPage(nextPageButton($body)!, currentPage($body))
       }
-      findOrLoad(remaining - 1)
+      findOrLoad(remaining - 1, true)
     })
   }
 
-  findOrLoad(maxClicks)
+  findOrLoad(maxClicks, false)
 }
 
 /**
@@ -943,7 +961,7 @@ export function createServiceSpec({ name, description, characteristics = [] }: S
   cy.closeFeedbackModalIfVisible()
 
   // Verify service spec appears in list
-  selectProviderTab('Draft', SERVICE_SPEC_LIST)
+  selectDraftServiceSpecs()
   cy.getBySel('servSpecTable').contains(name).should('be.visible')
 }
 
@@ -1004,7 +1022,7 @@ export function createResourceSpec({ name, description, characteristics = [] }: 
   cy.closeFeedbackModalIfVisible()
 
   // Verify resource spec appears in list
-  selectProviderTab('Draft', RESOURCE_SPEC_LIST)
+  selectDraftResourceSpecs()
   cy.getBySel('resSpecTable').contains(name).should('be.visible')
 }
 
